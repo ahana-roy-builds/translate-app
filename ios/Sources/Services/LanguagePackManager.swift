@@ -32,6 +32,7 @@ final class LanguagePackManager: ObservableObject {
     private var generation = 0
     private var catalogLoad: Task<Void, Never>?
     private var listenDownload: Task<Void, Never>?
+    private var pairPreparation: Task<Void, Never>?
     private var lastUsed: [AppLanguage: Date]
 
     private static let usageKey = "LocalLingo.LanguagePackUsage.v1"
@@ -81,6 +82,14 @@ final class LanguagePackManager: ObservableObject {
             language: language,
             lastUsedAt: lastUsed[language]
         )
+    }
+
+    var preparationLabel: String {
+        if let pair = readiness.pair {
+            if readiness.listenTraveler == .downloading { return "Downloading \(pair.traveler.displayName)…" }
+            if readiness.listenLocal == .downloading { return "Downloading \(pair.local.displayName)…" }
+        }
+        return pendingDirection == nil ? "Preparing languages…" : "Preparing offline translation…"
     }
 
     func checkIfNeeded(_ pair: LanguagePair) async {
@@ -215,6 +224,17 @@ final class LanguagePackManager: ObservableObject {
         installationDidSucceed = onReady
         activeOperation = .pair(pair)
 
+        let preparation = Task { await preparePair(pair, generation: current) }
+        pairPreparation = preparation
+        await withTaskCancellationHandler {
+            await preparation.value
+        } onCancel: {
+            preparation.cancel()
+        }
+    }
+
+    private func preparePair(_ pair: LanguagePair, generation current: Int) async {
+        guard current == generation else { return }
         let strategy = preferredStrategy()
         operationReadiness = readiness.pair == pair && readiness.translationStrategy == strategy
             ? readiness
@@ -401,6 +421,7 @@ final class LanguagePackManager: ObservableObject {
             listenDownload.cancel()
             resetListenProgress(for: language)
         }
+        pairPreparation?.cancel()
         activeTranslationSession?.cancel()
         activeTranslationSession = nil
         if case .some(.pair) = activeOperation {
@@ -985,6 +1006,7 @@ final class LanguagePackManager: ObservableObject {
 
     private func completeOperation(installed: Bool = false) {
         let completion = installationDidSucceed
+        pairPreparation = nil
         listenDownload = nil
         installationDidSucceed = nil
         isWorking = false

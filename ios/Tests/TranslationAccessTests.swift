@@ -5,133 +5,68 @@ import XCTest
 
 @MainActor
 final class TranslationAccessTests: XCTestCase {
-    private final class MemoryStorage: FreeAccessStorage {
-        var data: Data?
-        var fails = false
-        func read() throws -> Data? {
-            if fails { throw FreeAccessStorageError.unavailable }
-            return data
-        }
-        func write(_ data: Data) throws {
-            if fails { throw FreeAccessStorageError.unavailable }
-            self.data = data
-        }
-    }
-
     private final class Entitlements: SubscriptionEntitlementObserving {
         let subject = CurrentValueSubject<ProEntitlement, Never>(ProEntitlement())
         var entitlementUpdates: AnyPublisher<ProEntitlement, Never> { subject.eraseToAnyPublisher() }
     }
 
-    func testFreePeriodBeginsOnlyOnActivationAndDoesNotReset() throws {
-        let storage = MemoryStorage()
+    func testNewAndReturningUnsubscribedUsersAlwaysRequireAPurchase() {
         let subscription = Entitlements()
-        var now = Date(timeIntervalSince1970: 1_800_000_000)
-        let access = TranslationAccessManager(subscription: subscription, isRequired: true,
-                                              storage: storage, now: { now }, runsTimer: false)
-        XCTAssertEqual(access.state, .notStarted)
-        XCTAssertThrowsError(try access.authorizeTranslation())
-        XCTAssertNil(storage.data)
-        XCTAssertTrue(access.activateFreeAccess())
-        let first = try JSONDecoder().decode(FreeAccessRecord.self, from: XCTUnwrap(storage.data))
-        now = now.addingTimeInterval(24 * 60 * 60)
-        XCTAssertTrue(access.activateFreeAccess())
-        let second = try JSONDecoder().decode(FreeAccessRecord.self, from: XCTUnwrap(storage.data))
-        XCTAssertEqual(first.startedAt, second.startedAt)
-        XCTAssertEqual(first.expiresAt, second.expiresAt)
-        XCTAssertEqual(first.expiresAt.timeIntervalSince(first.startedAt), 14 * 24 * 60 * 60)
+        for _ in 0..<2 {
+            let access = TranslationAccessManager(subscription: subscription, isRequired: true, runsTimer: false)
+            XCTAssertEqual(access.state, .subscriptionRequired)
+            XCTAssertThrowsError(try access.authorizeTranslation())
+            XCTAssertTrue(access.requestsPaywall)
+        }
     }
 
-    func testExactExpiryAndRelaunchDoNotIssueAnotherFreePeriod() throws {
-        let storage = MemoryStorage()
+    func testTrialRenewalGraceExpiryAndRevocationFollowStoreKit() {
         let subscription = Entitlements()
-        var now = Date(timeIntervalSince1970: 1_800_000_000)
+        var now = Date()
         let access = TranslationAccessManager(subscription: subscription, isRequired: true,
-                                              storage: storage, now: { now }, runsTimer: false)
-        XCTAssertTrue(access.activateFreeAccess())
-        now = now.addingTimeInterval(FreeAccessRecord.duration - 1)
+                                              now: { now }, runsTimer: false)
+        let trialEnd = now.addingTimeInterval(7 * 24 * 3600)
+        subscription.subject.send(ProEntitlement(state: .active, expirationDate: trialEnd, isTrial: true))
+        XCTAssertEqual(access.state, .subscribed(until: trialEnd, isTrial: true))
         XCTAssertNoThrow(try access.authorizeTranslation())
-        now = now.addingTimeInterval(1)
+        now = trialEnd
         XCTAssertThrowsError(try access.authorizeTranslation())
-        XCTAssertEqual(access.state, .expired)
-        XCTAssertTrue(access.requestsPaywall)
-        let restored = TranslationAccessManager(subscription: subscription, isRequired: true,
-                                                storage: storage, now: { now }, runsTimer: false)
-        XCTAssertEqual(restored.state, .expired)
-        XCTAssertTrue(restored.activateFreeAccess()) // May complete onboarding, never extend the pass.
-        XCTAssertThrowsError(try restored.authorizeTranslation())
-    }
 
-    func testStorageFailureAndCorruptionCannotGenerateNewAccess() {
-        let storage = MemoryStorage()
-        let subscription = Entitlements()
-        storage.fails = true
-        let access = TranslationAccessManager(subscription: subscription, isRequired: true,
-                                              storage: storage, runsTimer: false)
-        XCTAssertFalse(access.activateFreeAccess())
-        XCTAssertEqual(access.state, .storageUnavailable)
-        storage.fails = false
-        storage.data = Data("invalid".utf8)
-        XCTAssertFalse(access.activateFreeAccess())
-        XCTAssertEqual(access.state, .storageUnavailable)
-        XCTAssertEqual(storage.data, Data("invalid".utf8))
-    }
-
-    func testClockRollbackIsDetectedAcrossRelaunch() throws {
-        let storage = MemoryStorage()
-        let subscription = Entitlements()
-        var now = Date(timeIntervalSince1970: 1_800_000_000)
-        let access = TranslationAccessManager(subscription: subscription, isRequired: true,
-                                              storage: storage, now: { now }, runsTimer: false)
-        XCTAssertTrue(access.activateFreeAccess())
-        now = now.addingTimeInterval(2 * 24 * 60 * 60)
-        access.refresh()
-        now = now.addingTimeInterval(-24 * 60 * 60)
-        let restored = TranslationAccessManager(subscription: subscription, isRequired: true,
-                                                storage: storage, now: { now }, runsTimer: false)
-        XCTAssertEqual(restored.state, .clockChanged)
-        XCTAssertThrowsError(try restored.authorizeTranslation())
-        now = now.addingTimeInterval(24 * 60 * 60)
-        restored.refresh()
-        XCTAssertTrue(restored.state.allowsTranslation)
-    }
-
-    func testPaidAndGraceAccessUseTheirDeadlinesWithoutChangingFreeAccess() throws {
-        let storage = MemoryStorage()
-        let subscription = Entitlements()
-        var now = Date(timeIntervalSince1970: 1_800_000_000)
-        let access = TranslationAccessManager(subscription: subscription, isRequired: true,
-                                              storage: storage, now: { now }, runsTimer: false)
-        XCTAssertTrue(access.activateFreeAccess())
-        now = now.addingTimeInterval(FreeAccessRecord.duration)
-        let deadline = now.addingTimeInterval(60)
-        subscription.subject.send(ProEntitlement(state: .active, expirationDate: deadline, isTrial: true))
-        XCTAssertEqual(access.state, .subscribed(until: deadline, isTrial: true))
+        let paidEnd = now.addingTimeInterval(31 * 24 * 3600)
+        subscription.subject.send(ProEntitlement(state: .active, expirationDate: paidEnd))
+        XCTAssertEqual(access.state, .subscribed(until: paidEnd, isTrial: false))
+        now = paidEnd
+        let graceEnd = now.addingTimeInterval(3600)
+        subscription.subject.send(ProEntitlement(state: .gracePeriod, expirationDate: graceEnd))
+        XCTAssertEqual(access.state, .billingGrace(until: graceEnd))
         XCTAssertNoThrow(try access.authorizeTranslation())
-        subscription.subject.send(ProEntitlement(state: .gracePeriod, expirationDate: deadline))
-        XCTAssertEqual(access.state, .billingGrace(until: deadline))
-        now = deadline
-        XCTAssertThrowsError(try access.authorizeTranslation())
         subscription.subject.send(ProEntitlement())
-        XCTAssertEqual(access.state, .expired)
+        XCTAssertThrowsError(try access.authorizeTranslation())
     }
 
-    func testVerifiedPaidAccessDoesNotDependOnFreePassStorage() throws {
-        let storage = MemoryStorage()
-        storage.fails = true
+    func testClockRollbackDoesNotReopenAnExpiredTrial() {
         let subscription = Entitlements()
-        let now = Date()
-        subscription.subject.send(ProEntitlement(state: .active, expirationDate: now.addingTimeInterval(3600)))
+        var now = Date()
+        let expired = now
         let access = TranslationAccessManager(subscription: subscription, isRequired: true,
-                                              storage: storage, now: { now }, runsTimer: false)
-        XCTAssertNoThrow(try access.authorizeTranslation())
+                                              now: { now }, runsTimer: false)
+        subscription.subject.send(ProEntitlement(state: .active, expirationDate: expired, isTrial: true))
+        XCTAssertThrowsError(try access.authorizeTranslation())
+        now = now.addingTimeInterval(-3600)
+        XCTAssertThrowsError(try access.authorizeTranslation())
+        XCTAssertEqual(access.state, .clockChanged)
     }
 
-    func testDisabledEnforcementDoesNotTouchKeychain() throws {
-        let storage = MemoryStorage()
-        storage.fails = true
-        let access = TranslationAccessManager(subscription: Entitlements(), isRequired: false,
-                                              storage: storage, runsTimer: false)
+    func testExistingVerifiedTrialKeepsItsSignedExpiration() {
+        let subscription = Entitlements()
+        let expiry = Date().addingTimeInterval(14 * 24 * 3600)
+        subscription.subject.send(ProEntitlement(state: .active, expirationDate: expiry, isTrial: true))
+        let access = TranslationAccessManager(subscription: subscription, isRequired: true, runsTimer: false)
+        XCTAssertEqual(access.state, .subscribed(until: expiry, isTrial: true))
+    }
+
+    func testDisabledEnforcementRemainsUnrestricted() {
+        let access = TranslationAccessManager(subscription: Entitlements(), isRequired: false, runsTimer: false)
         XCTAssertEqual(access.state, .unrestricted)
         XCTAssertNoThrow(try access.authorizeTranslation())
     }

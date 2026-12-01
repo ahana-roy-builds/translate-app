@@ -3,7 +3,7 @@
 These documents define the initial operating contract for a local-first travel conversation translator:
 
 - [Speak Duet accounts and commerce](speak-duet-setup.md): the new app name,
-  default-language onboarding, device-local free access, monthly subscription,
+  default-language onboarding, seven-day StoreKit trials, monthly and yearly subscriptions,
   Firebase authentication, testing, and remaining external configuration.
 - [Speak Duet TestFlight tracker](speak-duet-testflight.md): completed setup,
   work in progress, remaining release checks, SDK disclosures, and beta copy.

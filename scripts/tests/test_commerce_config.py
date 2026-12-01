@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,6 +28,7 @@ class CommerceConfigTests(unittest.TestCase):
             ONLINE_FEATURES_ENABLED="NO", FACE_TO_FACE_ENABLED="NO",
             GOOGLE_REVERSED_CLIENT_ID="com.googleusercontent.apps.123456",
             STOREKIT_MONTHLY_PRODUCT_ID="com.acme.speakduet.monthly",
+            STOREKIT_ANNUAL_PRODUCT_ID="com.acme.speakduet.annual",
             PRIVACY_POLICY_URL="https://acme.dev/privacy", TERMS_URL="https://acme.dev/terms",
             SUPPORT_URL="https://acme.dev/support",
         )
@@ -46,9 +48,25 @@ class CommerceConfigTests(unittest.TestCase):
             result = validator.validate_commerce(args, errors)
         return result, errors
 
-    def test_offline_monthly_commerce_needs_no_online_backend(self):
+    def test_both_plans_work_in_the_offline_configuration(self):
         result, errors = self.validate()
         self.assertEqual(result, 0, errors)
+
+    def test_local_catalog_matches_the_two_plans_and_shared_trial(self):
+        catalog = json.loads((ROOT / "ios/Config/LocalLingo.storekit").read_text())
+        group, = catalog["subscriptionGroups"]
+        plans = {s["productID"]: s for s in group["subscriptions"]}
+        expected = {"speakduet.monthly": ("8.99", "P1M"), "speakduet.annual": ("59.99", "P1Y")}
+        self.assertEqual(set(plans), set(expected))
+        for product_id, (price, period) in expected.items():
+            plan = plans[product_id]
+            with self.subTest(product_id=product_id):
+                self.assertEqual(plan["displayPrice"], price)
+                self.assertEqual(plan["recurringSubscriptionPeriod"], period)
+                self.assertEqual(plan["subscriptionGroupID"], group["id"])
+                offer = plan["introductoryOffer"]
+                self.assertEqual((offer["paymentMode"], offer["numberOfPeriods"], offer["subscriptionPeriod"]),
+                                 ("free", 1, "P1W"))
 
     def test_online_routing_and_missing_legal_or_identity_values_block_distribution(self):
         for override in (
@@ -57,7 +75,9 @@ class CommerceConfigTests(unittest.TestCase):
             dict(STOREKIT_MONTHLY_PRODUCT_ID="com.someoneelse.monthly"),
             dict(GOOGLE_REVERSED_CLIENT_ID="com.googleusercontent.apps.other"),
             dict(APP_BUNDLE_IDENTIFIER="com.other.app"),
-            dict(STOREKIT_ANNUAL_PRODUCT_ID="com.acme.speakduet.annual"),
+            dict(STOREKIT_ANNUAL_PRODUCT_ID=""),
+            dict(STOREKIT_ANNUAL_PRODUCT_ID="com.acme.speakduet.monthly"),
+            dict(STOREKIT_ANNUAL_PRODUCT_ID="com.someoneelse.annual"),
         ):
             with self.subTest(override=override):
                 result, errors = self.validate(**override)

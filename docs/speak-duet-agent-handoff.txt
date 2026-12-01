@@ -1,0 +1,240 @@
+SPEAK DUET | PROJECT HANDOFF
+Snapshot taken December 1, 2026, Pacific time
+Workspace on this Mac: /Users/siva/src/translate-app-secondary
+GitHub: https://github.com/ahana-roy-builds/translate-app
+Branch: main. The configured SSH remote uses the local host alias github-secondary.
+
+Start a new thread in the workspace above to reuse the local signing setup.
+The commit containing this handoff includes the app, tests, and design
+artifacts listed below. The Git inventory records their pre-commit state.
+
+WHAT THE APP DOES
+
+Speak Duet is an iPhone app for two people sharing a phone across a language
+barrier. Each person speaks their own language. The app identifies and
+transcribes the turn, translates it for the other person, and can speak the
+translation aloud. Pauses in speech separate turns. Twenty seconds of silence
+pauses listening. People can also use manual turns, type, and replay a result.
+
+Face to Face is the default layout. Each person reads their side of the screen,
+with the far participant's text rotated 180 degrees. Side by Side is for people
+looking from the same side. History is the third tab, and Settings is under the
+three-dot menu. “Relay” in earlier discussions refers to the visual design
+with a wave ribbon and a central microphone. “Talk”, “split” and “heldPhone”
+still appear in internal names and tests.
+
+The Speak Duet distribution configuration processes conversations on the phone.
+Saving history is optional and off by default. Saved history is text only,
+protected on-device and excluded from backup. An optional Speak Duet profile
+uses Firebase Authentication with Apple or Google. The Apple Account used for
+App Store purchases can differ from the profile used to sign in to Speak Duet.
+
+HOW THE IOS CODE FITS TOGETHER
+
+The app is Swift 6 / SwiftUI, targeting iPhone on iOS 26 or later. LocalLingo
+is the internal project, module, target and executable name. “Speak Duet” is
+the product name and the Xcode scheme to use. Paths below are repo-relative.
+
+  ios/Sources/App/          LocalLingoApp starts the app. AppContainer wires
+                            services. RootView owns access, onboarding and tabs.
+  ios/Sources/UI/           ContinuousConversationView is the main conversation
+                            screen. TalkParticipantPanel renders turns.
+                            OnboardingFlowView, SubscriptionView and SettingsView
+                            are the entry points for their respective screens.
+  ios/Sources/Services/     ContinuousConversationCoordinator owns live capture,
+                            turn boundaries, translation, playback and resume.
+                            ConversationOrchestrator handles manual/typed turns.
+                            LanguagePackManager tracks listening, translation in
+                            both directions, and voice availability.
+  ios/Sources/Services/Local/
+                            Silero VAD (bundled Core ML model) detects speech.
+                            Apple SpeechAnalyzer runs speech recognition.
+                            AppleSpeechModulePlan selects SpeechTranscriber or,
+                            for Hindi, DictationTranscriber. TranslationSession
+                            translates. AVSpeechSynthesizer speaks the result
+                            using an installed iOS voice for the target locale.
+  ios/Sources/Domain/       Models defines the catalog and layouts.
+                            MixedLanguageTurn handles a speaker mixing languages
+                            within one utterance. EntityIntegrity checks details
+                            such as numbers and times across a translation.
+  ios/Sources/Services/     SubscriptionManager reads StoreKit products and
+                            verified transactions. TranslationAccessManager
+                            gates translation. SettingsStore, OnboardingStore
+                            and LocalHistoryStore handle local persistence.
+
+The base catalog is English (US), Spanish (Spain), French, German, Italian,
+Portuguese (Brazil), Japanese and Korean. English–Hindi is experimental. The
+source includes Hindi under DEBUG or PRIVATE_BETA. The stock Commerce config
+sets COMMERCE. Past archives named “External Hindi” were beta variants, so
+check the actual build configuration when investigating a reported language.
+
+BUILD AND RUN ON THIS MAC
+
+  1. From the repo root, run: (cd ios && xcodegen generate)
+  2. Open ios/LocalLingo.xcodeproj and choose the “Speak Duet” scheme.
+     Run and Test use Debug. Archive uses Commerce.
+  3. The project definition is ios/project.yml. XcodeGen generates the Xcode
+     project from the source directories. The SwiftPM Package.resolved file
+     under the generated workspace is tracked. The linked package products
+     are FirebaseAuth and GoogleSignIn.
+
+Tool versions observed on this Mac: Xcode 27.1 and XcodeGen 2.45.4. Debug and
+Commerce have distinct app identities here: com.ahanaroy.locallingo.debug for
+development and com.ahanaroy.speakduet for TestFlight/App Store. This matters
+when comparing installs, local history and subscription access.
+
+Developer signing and bundle settings live in ignored files
+ios/Config/Debug.local.xcconfig and ios/Config/Commerce.local.xcconfig.
+Both are present on this Mac, as is ios/Resources/GoogleService-Info.plist.
+Use the committed xcconfig examples when setting up another machine. Signing
+also depends on that Mac's Xcode account, Keychain and provisioning. The
+handoff contains no signing material or Firebase credentials.
+
+Debug's Xcode run action uses ios/Config/LocalLingo.storekit. Its local
+product IDs are speakduet.monthly and speakduet.annual. Commerce uses
+com.ahanaroy.speakduet.monthly and com.ahanaroy.speakduet.annual in the
+current working tree. TestFlight purchases use Apple's sandbox and the
+App Store Connect catalog. Editing the local StoreKit file does not update
+that catalog. For the subscription setup and archive checklist, read
+docs/speak-duet-setup.md and docs/speak-duet-testflight.md.
+
+The latest matching archive found on this Mac was Speak Duet 0.1.0 (5)
+“External Hindi”, created November 25 at 9:49 PM Pacific. Its app plist lists
+the monthly product and an empty annual product ID. Archive existence is
+local evidence only. TestFlight processing, external-group assignment and
+live pricing were not checked for this handoff.
+
+OTHER PARTS OF THE REPO
+
+  backend/       TypeScript / Node 22 Cloud Run API for the separate Online
+                 Quality path, using Google speech recognition and translation.
+  infra/         Terraform for that backend and its Google Cloud infrastructure.
+                 The offline Speak Duet Commerce build does not call this API.
+  evaluation/    Recorded speech fixtures, expected translations, scoring
+                 scripts and the repeatable simulator/device test runner.
+  distribution/speak-duet/  Source for the public support and privacy pages.
+                 The published site is hosted from the speak-duet-support repo.
+  docs/          Architecture, privacy, decisions, language research and release
+                 records. Some README sections still describe the older
+                 LocalLingo online build, 14-day free access or monthly-only
+                 pricing. Use the scheme, xcconfigs and Swift code to resolve
+                 differences between the checked-out app and historical docs.
+
+TESTING ENTRY POINTS (FROM THE REPO ROOT)
+
+  make ios-talk-test
+      Focused simulator regression suite used by CI. Covers turn handling,
+      mic state, playback, UI and language-pack flows.
+  make ios-test
+      Debug unit and UI tests. The Makefile selects iPhone 17 on iOS 26.5.
+  python3 evaluation/scripts/run_talk_tests.py device --device IPHONE_UDID
+      Recorded on-device checks, including English–Hindi and English–Spanish.
+  python3 evaluation/scripts/run_talk_tests.py matrix --device IPHONE_UDID --auto-speak
+      Language matrix with playback. The live microphone suite is a separate
+      “live --device IPHONE_UDID” invocation. Physical runs need an unlocked,
+      paired development iPhone, appropriate Apple assets, and device signing.
+  make test-fast
+      Backend checks/tests, corpus checks, Python script tests and repo checks.
+      Install the backend's npm dependencies first on a fresh machine.
+
+See ios/README.md under “Repeatable Talk regression tests” for destinations,
+prerequisites and result files under evaluation/results/talk/. Simulators are
+useful for navigation, geometry and access rules. Physical-device runs exercise
+real speech, installed language models, audio routing and interruption behavior.
+Earlier sessions used an iPhone 13 Pro. Its current connection was not checked.
+
+Most recent relevant verification from the previous thread (November 26):
+Face to Face centering was measured before and during listening in portrait
+and landscape on simulated SE (3rd generation), 13 mini, 17, Air and 18 Pro Max.
+The mic stayed within one point of center. The paywall and returning-user
+history flow passed. StoreKit purchase tests for both plans passed on iOS 27.1.
+The iOS 26.5 simulator skipped the transaction tests because its StoreKitTest
+service could not apply the configuration. No tests were rerun for this file.
+
+GIT SNAPSHOT BEFORE THE HANDOFF COMMIT | DECEMBER 1, 2026
+
+Last push recorded from this checkout: November 25, 2026 at 9:44:26 PM PST
+(2026-11-26 05:44:26 UTC), per the origin/main reflog's “update by push” entry.
+Commit: b4bad2a3a6744ff6c2f996bc18084570b0e6636e
+Subject: Refine Face to Face conversations and preserve mixed-language speech
+That commit already includes the revised logo and conversation tabs, tighter
+transcript spacing, playback changes and mixed-language speech handling.
+
+A read-only git ls-remote check on December 1 returned that exact commit for
+GitHub's main branch. At that point local HEAD and origin/main matched,
+with zero local commits awaiting push and zero staged files.
+
+CHANGES INCLUDED SINCE THE NOVEMBER 25 PUSH
+
+  • Onboarding automatically prepares the selected pair, shows progress and
+    recovery controls, and leads into a three-step replayable tour. Missing
+    packs can be downloaded directly from the conversation screen.
+  • The Face to Face mic is centered while the language picker and tab bar
+    hide during a session. Panel sizing, landscape controls and focus behavior
+    changed. The held-phone layout is relabeled Side by Side.
+  • The new first-launch paywall replaces the 14-day device-local pass with
+    an Apple-managed seven-day introductory trial for eligible subscribers.
+    The local catalog uses US $8.99 monthly or $59.99 billed yearly. Saved
+    history stays accessible after expiry. TestFlight pricing is external.
+  • Related changes cover StoreKit configs and release validation, simulator
+    fixtures, UI and access tests, test selection, docs, and support-site copy.
+  • work/ includes local screenshots, HTML mockups and a preview-hosting
+    metadata file. These are distinct from the required untracked Swift tour
+    source. This inventory excludes Git-ignored build products and overrides.
+
+Tracked files with unstaged edits (31)
+  README.md
+  distribution/speak-duet/index.html
+  distribution/speak-duet/privacy.html
+  docs/README.md
+  docs/decision-log.md
+  docs/privacy.md
+  docs/speak-duet-setup.md
+  docs/speak-duet-testflight.md
+  evaluation/scripts/run_talk_tests.py
+  ios/Config/Commerce.local.xcconfig.example
+  ios/Config/Commerce.xcconfig
+  ios/Config/Debug.xcconfig
+  ios/Config/LocalLingo.storekit
+  ios/README.md
+  ios/Sources/App/AppContainer.swift
+  ios/Sources/App/LocalLingoApp.swift
+  ios/Sources/App/RootView.swift
+  ios/Sources/Domain/Models.swift
+  ios/Sources/Services/LanguagePackManager.swift
+  ios/Sources/Services/OnboardingStore.swift
+  ios/Sources/Services/TranslationAccessManager.swift
+  ios/Sources/UI/ContinuousConversationView.swift
+  ios/Sources/UI/OnboardingFlowView.swift
+  ios/Sources/UI/SubscriptionView.swift
+  ios/Tests/LanguagePackManagerTests.swift
+  ios/Tests/OnboardingTests.swift
+  ios/Tests/StoreKitCommerceTests.swift
+  ios/Tests/TranslationAccessTests.swift
+  ios/UITests/OnboardingJourneyTests.swift
+  scripts/tests/test_commerce_config.py
+  scripts/validate-ios-release-config.py
+
+Files already untracked before this handoff (18)
+  ios/Sources/UI/ConversationTourView.swift
+  work/face-to-face-concepts.html
+  work/face-to-face-preview.html
+  work/hindi-listening-stopped-iphone.png
+  work/iphone-readiness-after.png
+  work/iphone-readiness-before.png
+  work/p1-05-relay-history.png
+  work/p1-05-review.png
+  work/p1-05-studio/.openai/hosting.json
+  work/relay-center-mic-iphone.png
+  work/relay-center-mic-listening-iphone.png
+  work/relay-ios-conversation.png
+  work/wave-ribbon-screenshots/first-translation.png
+  work/wave-ribbon-screenshots/first-words.png
+  work/wave-ribbon-screenshots/long-reply-at-accessibility-size.png
+  work/wave-ribbon-screenshots/partner-replies.png
+  work/wave-ribbon-screenshots/talk-ready.png
+  work/wave-ribbon-screenshots/waiting-for-translation.png
+
+This handoff was the nineteenth new file. To check the current working tree,
+run git status --short --branch --untracked-files=all. To see the committed
+changes since the November 25 snapshot, run git diff b4bad2a HEAD.

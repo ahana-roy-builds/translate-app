@@ -13,7 +13,7 @@ The legacy LocalLingo PrivateBeta/TestFlight release records are separate.
 | Physical iPhone connection | Ready; user reports setup working | Connected iPhone is USB-paired with Developer Mode enabled and developer services available. Xcode lists it as a compatible Speak Duet destination. User reports working after project/device guidance; detailed Commerce authentication and purchase checks are not confirmed. |
 | Bundle ID | Registered, user confirmed | `com.ahanaroy.speakduet` |
 | App Store Connect record | Created, user confirmed | Speak Duet; account is Ahana's. |
-| Monthly subscription and introductory offer | Created, user confirmed | `com.ahanaroy.speakduet.monthly`, US$4.99/month, two-week introductory free trial. Final live product fetch remains unverified. |
+| Subscription catalog and introductory offers | Monthly exists. New pricing, annual product and offers need App Store Connect setup. | US$8.99/month and US$59.99/year, both with a one-week introductory trial in the same group. |
 | Banking and tax | **Completed — user confirmed** | User reports both setup tasks complete. Apple's processing/approval status has not been independently checked. |
 | Paid Apps Agreement | Status confirmation pending | Confirm it shows Active before accepting sandbox purchase results. Banking/tax completion alone does not confirm the agreement status. |
 | Firebase app configuration | Installed and validated | User supplied project `speak-duet` plist. Bundle and callback match Commerce; Xcode includes it as an app resource. File remains ignored and untracked. |
@@ -27,8 +27,8 @@ The legacy LocalLingo PrivateBeta/TestFlight release records are separate.
 | External TestFlight review | **Waiting for Review — user confirmed** | Build is submitted to TestFlight App Review. Approval, automatic-notification setting, actual tester invitations, and external installation are not yet confirmed. |
 
 Statuses based on user confirmation are not App Store Connect API verification.
-Update this table as each external task finishes; the initial device free
-period is separate from Apple's introductory subscription trial.
+Update this table as each external task finishes. Apple manages the
+introductory subscription trial for both plans.
 
 Local site verification passed: both pages' links, anchors, and image/CSS
 assets resolve; public HTML contains no personal email address, old-account
@@ -64,11 +64,9 @@ responses match the corrected repository files.
   optional sign-in, sign-out, reauthentication, Apple revocation, and deletion.
 - [ ] Verify live product fetch, trial eligibility, purchase, restore,
   accelerated renewals, cancellation, expiry, and refund/revocation.
-- [ ] Capture the actual paywall screenshot for subscription review. The
-  current UI offers a new purchase after device free access ends; plan a
-  realistic device test/review path for that state without a release-only
-  clock or entitlement bypass. Existing local policy tests do not prove live
-  App Store transactions work.
+- [ ] Capture the first-launch paywall for subscription review on a device
+  with an eligible sandbox account. Verify both billing periods, the full
+  annual charge and the seven-day offer before confirming a purchase.
 - [x] Archive Speak Duet using Commerce and automatic signing under Ahana;
   matching signed Organizer archive metadata verified.
 - [x] Upload using Organizer's App Store Connect distribution workflow
@@ -214,10 +212,9 @@ Supported base languages are English (U.S.), Spanish (Spain), French (France),
 German (Germany), Italian (Italy), Portuguese (Brazil), Japanese, and Korean.
 Requires iOS 26 or later; resource availability depends on Apple and the device.
 
-Completing setup starts 14 days of free translation on that device. A monthly
-subscription is offered afterward, with an additional two-week introductory
-trial for eligible subscribers. TestFlight purchases use Apple's sandbox and
-do not charge testers. Optional Apple or Google sign-in does not synchronize
+Choose monthly or yearly with your Apple Account before language setup.
+Eligible subscribers receive a seven-day trial. TestFlight purchases use
+Apple's sandbox and do not charge testers. Optional Apple or Google sign-in does not synchronize
 conversation history. Conversation processing stays on the iPhone.
 
 ### What to test
@@ -249,9 +246,9 @@ keep the device online while preparing Apple language resources. Once the pair
 reports ready and translation access is valid, test offline continuous,
 manual, and typed translations. Availability varies by device and Apple assets.
 
-The first 14 days are device-local free access without billing authorization.
-The monthly subscription is `com.ahanaroy.speakduet.monthly` with a two-week
-introductory offer for eligible Apple purchasing accounts. This build uses
+The plan IDs are `com.ahanaroy.speakduet.monthly` and
+`com.ahanaroy.speakduet.annual`. Both offer eligible Apple purchasing accounts
+one week free. This build uses
 StoreKit and Apple's sandbox for beta purchases. Signing out or deleting the
 optional Speak Duet identity does not cancel Apple subscription billing.
 

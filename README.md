@@ -1,9 +1,9 @@
 # Speak Duet
 
-Speak Duet (previously LocalLingo) adds language onboarding, a device-local
-14-day free-access period, optional Apple/Google accounts, and one monthly
-subscription for all translation. The intended U.S. price is $4.99/month with
-an additional two-week introductory trial for eligible subscribers.
+Speak Duet offers Side by Side and Face to Face translation. New users choose
+a monthly or yearly subscription with their Apple Account before language setup.
+Eligible subscribers get seven days free. The US plans are $8.99 per month or
+$59.99 billed yearly (about $5.00 per month). A Speak Duet profile is optional.
 
 Use the **Speak Duet** Xcode scheme for local development and the **Commerce**
 archive configuration for the new offline paid app. See

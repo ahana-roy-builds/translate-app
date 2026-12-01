@@ -4,11 +4,10 @@ struct OnboardingFlowView: View {
     @ObservedObject var onboarding: OnboardingStore
     @ObservedObject var settings: SettingsStore
     @ObservedObject var languagePacks: LanguagePackManager
-    @ObservedObject var access: TranslationAccessManager
     let openManualConversation: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var installationTask: Task<Void, Never>?
-    @State private var completionError: String?
+    @State private var setupAttempt = 0
+    @State private var checkedPair = false
 
     private var step: Int { onboarding.progress.step }
     private var selectedPair: LanguagePair? {
@@ -48,12 +47,12 @@ struct OnboardingFlowView: View {
                             onboarding.progress.step = 3
                         }.disabled(selectedPair == nil)
                     default:
-                        Text("Get ready to talk.").font(.largeTitle.bold())
+                        Text("Getting things ready").font(.largeTitle.bold())
                         if let pair = selectedPair {
                             pairLabel(pair)
-                            setupControls(for: pair)
+                            VStack(alignment: .leading, spacing: 16) { setupControls(for: pair) }
+                                .task(id: setupAttempt) { await prepare(pair) }
                         }
-                        if let completionError { Text(completionError).font(.footnote).foregroundStyle(.red) }
                     }
                 }
                 .padding(24)
@@ -68,23 +67,28 @@ struct OnboardingFlowView: View {
                 if step > 0 {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Back") {
-                            completionError = nil
+                            checkedPair = false
                             onboarding.progress.step -= 1
                         }
                             .disabled(languagePacks.isWorking)
                     }
                 }
             }
-            .task(id: step) {
-                if step == 3, let selectedPair { await languagePacks.check(selectedPair) }
-            }
         }
         .tint(TranslatorTheme.accent)
-        .onDisappear {
-            installationTask?.cancel()
-            if installationTask != nil, let pair = selectedPair,
-               languagePacks.activeOperation == .pair(pair) {
-                languagePacks.cancelInstallation()
+    }
+
+    private func prepare(_ pair: LanguagePair) async {
+        checkedPair = false
+        await languagePacks.check(pair)
+        guard !Task.isCancelled, step == 3, pair == selectedPair else { return }
+        checkedPair = true
+        let status = languagePacks.readiness
+        if status.isReady(requiringVoices: false) {
+            finish(pair, manual: false)
+        } else if !status.coreUnavailable && !status.manualOnlyReady {
+            await languagePacks.install(pair) { ready in
+                if ready.isReady(requiringVoices: false) { finish(pair, manual: false) }
             }
         }
     }
@@ -96,47 +100,40 @@ struct OnboardingFlowView: View {
     @ViewBuilder
     private func setupControls(for pair: LanguagePair) -> some View {
         let status = languagePacks.readiness
-        if languagePacks.isWorking {
-            if let progress = languagePacks.installationProgress { ProgressView(value: progress) }
-            else { ProgressView() }
-            Text(languagePacks.progressMessage ?? "Preparing your languages…")
-            Button("Cancel download") {
-                installationTask?.cancel()
-                languagePacks.cancelInstallation()
-                installationTask = nil
+        if !checkedPair || languagePacks.isWorking {
+            TalkWaveRibbon(phase: .resolving)
+            HStack {
+                ProgressView()
+                Text(languagePacks.preparationLabel)
             }
-        } else if status.pair != pair || status.listenTraveler == .checking {
-            ProgressView("Checking languages…")
-        } else if status.isReady(requiringVoices: false) {
-            nextButton("Start conversation") { finish(pair, manual: false) }
-        } else if status.listenPair == .unavailable && status.isManualReady(requiringVoices: false) {
+            .padding()
+            .frame(maxWidth: .infinity)
+            .background(TranslatorTheme.softAccent, in: Capsule())
+            if let progress = languagePacks.installationProgress { ProgressView(value: progress) }
+            if languagePacks.isWorking {
+                Button("Cancel download") { languagePacks.cancelInstallation() }
+            }
+        } else if status.manualOnlyReady {
             Text("This iPhone supports manual turns for this pair. Tap a speaker’s mic to record, then tap again to translate.")
             let textOnly = settings.value.autoSpeak && !status.isManualReady(requiringVoices: true)
             if textOnly { Text("The voices for this pair are unavailable. Starting in text mode turns off Auto Speak in Settings.") }
             nextButton(textOnly ? "Start with Auto Speak off" : "Start manual conversation") { finish(pair, manual: true) }
-        } else if [status.listenTraveler, status.listenLocal, status.translateForward, status.translateReverse].contains(.unavailable) {
-            Text("This pair is unavailable on this iPhone. Go back and choose another language.")
         } else {
-            Text("Download the languages you need to talk offline.").foregroundStyle(.secondary)
-            nextButton(languagePacks.errorMessage == nil ? "Download and start" : "Retry download") {
-                completionError = nil
-                installationTask = Task {
-                    guard !Task.isCancelled else { return }
-                    await languagePacks.install(pair) { ready in
-                        if ready.isReady(requiringVoices: false) { finish(pair, manual: false) }
-                    }
-                }
+            if status.coreUnavailable {
+                Text("This pair is unavailable on this iPhone.")
+            } else {
+                if let error = languagePacks.errorMessage { Text(error).foregroundStyle(.secondary) }
+                nextButton("Try again") { setupAttempt += 1 }
             }
-            if let error = languagePacks.errorMessage { Text(error).foregroundStyle(.red) }
+            Button("Choose another language") {
+                checkedPair = false
+                onboarding.progress.step = 2
+            }
         }
     }
 
     private func finish(_ pair: LanguagePair, manual: Bool) {
         guard step == 3, pair == selectedPair, !onboarding.isComplete else { return }
-        guard access.activateFreeAccess() else {
-            completionError = access.state.message
-            return
-        }
         if onboarding.complete(settings: settings), manual {
             if !languagePacks.readiness.isManualReady(requiringVoices: true) {
                 settings.value.autoSpeak = false

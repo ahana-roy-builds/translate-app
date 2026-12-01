@@ -98,6 +98,34 @@ enum ContinuousTurnPlaybackPresentation: Equatable {
     var isEnabled: Bool { self == .ready }
 }
 
+/// Places the two transcript panels at equal distances from the wave, inside the visible toolbars.
+private struct FaceToFaceLayout: Layout {
+    let centerY: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let upper = subviews[0], wave = subviews[1], status = subviews[2], lower = subviews[3]
+        let width = ProposedViewSize(width: bounds.width, height: nil)
+        let radius = wave.sizeThatFits(width).height / 2
+        let reach = max(0, min(centerY, bounds.height - centerY))
+        let room = max(0, reach - radius)
+        // On short screens, scroll long setup messages so both readers retain space.
+        let statusHeight = min(status.sizeThatFits(width).height, room, max(44, room / 2))
+        let innerEdge = radius + statusHeight
+        let panel = ProposedViewSize(width: bounds.width, height: max(0, reach - innerEdge))
+        let axis = CGPoint(x: bounds.midX, y: bounds.minY + centerY)
+
+        upper.place(at: CGPoint(x: axis.x, y: axis.y - innerEdge), anchor: .bottom, proposal: panel)
+        wave.place(at: axis, anchor: .center, proposal: width)
+        status.place(at: CGPoint(x: axis.x, y: axis.y + radius), anchor: .top,
+                     proposal: ProposedViewSize(width: bounds.width, height: statusHeight))
+        lower.place(at: CGPoint(x: axis.x, y: axis.y + innerEdge), anchor: .top, proposal: panel)
+    }
+}
+
 struct ContinuousConversationView: View {
     @ObservedObject var coordinator: ContinuousConversationCoordinator
     @ObservedObject var settings: SettingsStore
@@ -106,9 +134,22 @@ struct ContinuousConversationView: View {
     @ObservedObject var languagePacks: LanguagePackManager
     let capabilities: AppCapabilities
     let layout: ConversationLayout
+    let viewportCenterY: CGFloat
     @Binding var confirmedSetupNeeded: Bool
+    let isVisible: Bool
+    let openManualConversation: () -> Void
+    @EnvironmentObject private var onboarding: OnboardingStore
+    @State private var downloadPrompt: LanguagePair?
+    @State private var confirmedDownload: LanguagePair?
+    @State private var showingTour = false
+    @State private var startAfterTour = false
+    @State private var languageFrame = CGRect.zero
+    @State private var microphoneFrame = CGRect.zero
+    @State private var contentBottom: CGFloat = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     @State private var bottomSeat: SpeakerSide = .traveler
     @State private var languagePickerSide: SpeakerSide?
@@ -122,7 +163,7 @@ struct ContinuousConversationView: View {
             if showsWaveLayout {
                 faceToFaceConversation
             } else {
-                languageHeader
+                if !isFocusedOnConversation { languageHeader }
 
                 if coordinator.turns.isEmpty && !usesBottomDock && shouldShowVoiceNotice {
                     ScrollView {
@@ -146,11 +187,22 @@ struct ContinuousConversationView: View {
             }
         }
         .background(TranslatorTheme.canvas)
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { contentBottom = $0 }
+        .toolbarVisibility(isFocusedOnConversation ? .hidden : .visible, for: .tabBar)
         .navigationTitle("Speak Duet")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if showsWaveLayout && coordinator.isRunning {
+                ToolbarItem(placement: .topBarLeading) { endConversationButton }
+            } else if usesToolbarLanguagePicker {
+                ToolbarItem(placement: .topBarLeading) {
+                    languageHeader.frame(width: 260)
+                }
+                .sharedBackgroundVisibility(.hidden)
+            }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 speakerPreferenceButton
+                if !showsWaveLayout && coordinator.isRunning { endConversationButton }
                 overflowMenu
                     .disabled(coordinator.isReviewedPlaybackActive)
             }
@@ -160,6 +212,34 @@ struct ContinuousConversationView: View {
         }
         .sheet(isPresented: $showSafetyInformation) {
             safetyInformation
+        }
+        .sheet(item: $downloadPrompt, onDismiss: {
+            if let pair = confirmedDownload {
+                confirmedDownload = nil
+                installPair(pair)
+            }
+        }) { pair in
+            downloadSheet(for: pair)
+        }
+        .fullScreenCover(isPresented: $showingTour, onDismiss: {
+            if startAfterTour {
+                startAfterTour = false
+                if isVisible && primaryActionEnabled { performPrimaryAction() }
+            }
+        }) {
+            ConversationTourView(languageFrame: languageFrame, microphoneFrame: microphoneFrame, contentBottom: contentBottom) { start in
+                // The cover's presenter owns the dismissal animation.
+                withTransaction(\.disablesAnimations, true) {
+                    onboarding.progress.tourPending = false
+                    startAfterTour = start
+                    showingTour = false
+                }
+            }
+            .presentationBackground(.clear)
+            .interactiveDismissDisabled()
+        }
+        .onChange(of: shouldOfferTour, initial: true) { _, offer in
+            if offer { showingTour = true }
         }
         .task {
             syncSpokenTranslationPreference()
@@ -178,6 +258,7 @@ struct ContinuousConversationView: View {
             recheckBeforeStarting = false
             confirmedSetupNeeded = !coreReady
             if coreReady && primaryActionEnabled { performReadyAction() }
+            else if canDownloadPair { downloadPrompt = pair }
         }
         .onDisappear {
             recheckBeforeStarting = false
@@ -189,7 +270,7 @@ struct ContinuousConversationView: View {
         .onChange(of: settings.value.continuousTranslationStrategy) { _, _ in resetStartCheck() }
         .environmentObject(coordinator)
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { resetStartCheck() }
+            if phase != .active { recheckBeforeStarting = false }
         }
         .onChange(of: coordinator.state) { oldState, newState in
             guard shouldAnnounceStatusChange(from: oldState, to: newState) else {
@@ -203,11 +284,25 @@ struct ContinuousConversationView: View {
         .onChange(of: voicesReady) { _, _ in
             syncSpokenTranslationPreference()
         }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: usesBottomDock)
+        .animation(showsWaveLayout || reduceMotion ? nil : .snappy(duration: 0.28), value: isFocusedOnConversation)
+        .animation(showsWaveLayout || reduceMotion ? nil : .snappy(duration: 0.28), value: usesBottomDock)
+    }
+
+    private var isFocusedOnConversation: Bool {
+        coordinator.isRunning && coordinator.state != .preparing
+    }
+
+    private var shouldOfferTour: Bool {
+        showsWaveLayout && isVisible && onboarding.progress.tourPending == true && coreReady
+            && !coordinator.isSessionActive && !microphoneFrame.isEmpty && !languageFrame.isEmpty
     }
 
     private var showsWaveLayout: Bool {
         layout == .faceToFace
+    }
+
+    private var usesToolbarLanguagePicker: Bool {
+        showsWaveLayout && verticalSizeClass == .compact
     }
 
     private var visibleDraft: ContinuousDraft? {
@@ -216,14 +311,24 @@ struct ContinuousConversationView: View {
 
     private var faceToFaceConversation: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 0) {
-                languageHeader
-                seat(bottomSeat.other)
-                    .rotationEffect(.degrees(180))
+            if !isFocusedOnConversation && !usesToolbarLanguagePicker { languageHeader }
+            GeometryReader { content in
+                FaceToFaceLayout(centerY: viewportCenterY - content.frame(in: .global).minY) {
+                    seat(bottomSeat.other).rotationEffect(.degrees(180))
+                    ZStack {
+                        TalkWaveRibbon(phase: installingPair ? .resolving : wavePhase)
+                            .allowsHitTesting(false)
+                        primaryMicrophoneButton(diameter: 60)
+                            .background(TranslatorTheme.softAccent, in: Circle().inset(by: -4))
+                    }
+                    .padding(.horizontal, 16)
+                    ViewThatFits(in: .vertical) {
+                        relayStatusView.fixedSize(horizontal: false, vertical: true)
+                        ScrollView { relayStatusView }.scrollBounceBehavior(.basedOnSize)
+                    }
+                    seat(bottomSeat)
+                }
             }
-            .frame(maxHeight: .infinity)
-            relayConversationControl
-            seat(bottomSeat)
         }
         .onChange(of: coordinator.turns.last?.id) { _, id in
             if id != nil, UIAccessibility.isVoiceOverRunning, let turn = coordinator.turns.last {
@@ -232,24 +337,19 @@ struct ContinuousConversationView: View {
         }
     }
 
-    private var relayConversationControl: some View {
+    private var relayStatusView: some View {
         VStack(spacing: 4) {
-            ZStack {
-                TalkWaveRibbon(phase: wavePhase)
-                    .allowsHitTesting(false)
-                primaryMicrophoneButton(diameter: 60)
-                    .background(TranslatorTheme.softAccent, in: Circle().inset(by: -4))
-            }
-            Text(coordinator.state == .idle && canOfferStart && !recheckBeforeStarting
-                 ? "Start conversation" : wavePhase.status ?? emptyStateTitle)
+            Text(installingPair ? languagePacks.preparationLabel : relayStatus)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(TranslatorTheme.ink)
                 .accessibilityFocused($statusFocused)
                 .accessibilityIdentifier("talk.session-status")
-            if let error = coordinator.errorMessage {
-                Text(error).foregroundStyle(.red).font(.caption)
+            if installingPair {
+                downloadProgress
             } else if needsLanguageSetup {
                 languageSetupLink
+            } else if let error = coordinator.errorMessage {
+                Text(error).foregroundStyle(.red).font(.caption)
             } else if shouldShowVoiceNotice {
                 Button(spokenOutputNoticeTitle) { showVoiceDetails = true }
                     .font(.caption)
@@ -260,7 +360,13 @@ struct ContinuousConversationView: View {
         }
         .multilineTextAlignment(.center)
         .padding(.horizontal, 16)
-        .padding(.vertical, 5)
+        .padding(.top, 4)
+        .padding(.bottom, 5)
+    }
+
+    private var relayStatus: String {
+        coordinator.state == .idle && canOfferStart && !recheckBeforeStarting
+            ? "Start conversation" : wavePhase.status ?? emptyStateTitle
     }
 
     private var wavePhase: TalkWavePhase {
@@ -283,7 +389,10 @@ struct ContinuousConversationView: View {
 
     @ViewBuilder
     private var setupNotice: some View {
-        if needsLanguageSetup {
+        if installingPair {
+            Text(languagePacks.preparationLabel)
+            downloadProgress
+        } else if needsLanguageSetup {
             languageSetupLink
         } else if shouldShowVoiceNotice {
             voiceNotice
@@ -295,20 +404,69 @@ struct ContinuousConversationView: View {
         !coordinator.isSessionActive && !isCheckingInitialPair && !canOfferStart
     }
 
+    private var installingPair: Bool { languagePacks.activeOperation == .pair(settings.value.pair) }
+
+    private var canDownloadPair: Bool {
+        needsLanguageSetup && !languagePacks.isWorking && !languagePacks.readiness.coreUnavailable
+            && !languagePacks.readiness.manualOnlyReady
+    }
+
+    @ViewBuilder
+    private var downloadProgress: some View {
+        if let progress = languagePacks.installationProgress { ProgressView(value: progress) }
+        Button("Cancel download") { languagePacks.cancelInstallation() }
+            .font(.caption)
+    }
+
+    @ViewBuilder
     private var languageSetupLink: some View {
-        Group {
-            if languagePacks.readiness.listenPair == .unavailable && canStartManualConversation {
-                NavigationLink(value: TalkDestination.manual) {
-                    Label("Use manual conversation", systemImage: "mic.badge.plus")
-                }
-            } else {
-                NavigationLink(value: TalkDestination.languagePacks) {
-                    Label("Set up languages", systemImage: "arrow.down.circle")
-                }
+        if languagePacks.readiness.manualOnlyReady {
+            Button {
+                if !voicesReady { settings.value.autoSpeak = false }
+                openManualConversation()
+            } label: {
+                Label(voicesReady ? "Use manual conversation" : "Use manual conversation with text only",
+                      systemImage: "mic.badge.plus")
             }
+        } else if languagePacks.readiness.coreUnavailable {
+            Text("Choose another language to use this iPhone.").font(.subheadline)
+        } else if canDownloadPair {
+            if let error = languagePacks.errorMessage { Text(error).font(.caption) }
+            Button {
+                if languagePacks.errorMessage == nil { downloadPrompt = settings.value.pair }
+                else { installPair(settings.value.pair) }
+            } label: {
+                Label(languagePacks.errorMessage == nil ? downloadTitle : "Try again", systemImage: "arrow.down.circle")
+            }
+            .font(.subheadline)
+            .accessibilityIdentifier("talk.language-setup")
         }
-        .font(.subheadline)
-        .accessibilityIdentifier("talk.language-setup")
+    }
+
+    private var downloadTitle: String { "Download \(languagePacks.readiness.downloadLanguages)" }
+
+    private func installPair(_ pair: LanguagePair) {
+        guard pair == settings.value.pair, !languagePacks.isWorking else { return }
+        confirmedSetupNeeded = true
+        Task { await languagePacks.install(pair) }
+    }
+
+    private func downloadSheet(for pair: LanguagePair) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("\(downloadTitle) to start talking?").font(.title2.bold())
+            Text("Speak Duet uses these languages on this iPhone for offline conversations.")
+            Button(downloadTitle) {
+                confirmedDownload = pair
+                downloadPrompt = nil
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("talk.confirm-download")
+            Button("Not now") { downloadPrompt = nil }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(24)
+        .presentationDetents(dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(250), .large])
+        .presentationDragIndicator(.visible)
     }
 
     private var languageHeader: some View {
@@ -348,11 +506,12 @@ struct ContinuousConversationView: View {
                     )
             }
         }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { languageFrame = $0 }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
-        .padding(.bottom, showsWaveLayout ? 6 : 12)
-        .background(TranslatorTheme.canvas)
+        .padding(.horizontal, usesToolbarLanguagePicker ? 0 : 16)
+        .padding(.vertical, usesToolbarLanguagePicker ? 0 : 6)
+        .padding(.bottom, showsWaveLayout ? 0 : 6)
+        .background(usesToolbarLanguagePicker ? Color.clear : TranslatorTheme.canvas)
     }
 
     private func languagePickerButton(for side: SpeakerSide, leading: Bool) -> some View {
@@ -475,34 +634,14 @@ struct ContinuousConversationView: View {
                 .accessibilityFocused($statusFocused)
                 .accessibilityIdentifier("talk.session-status")
 
-            ZStack {
-                primaryMicrophoneButton(diameter: 76)
-
-                HStack {
-                    Spacer()
-                    if showsEndButton {
-                        Button(role: .destructive) {
-                            coordinator.endSession()
-                        } label: {
-                            Image(systemName: "stop.fill")
-                                .font(.body.weight(.semibold))
-                                .frame(width: 44, height: 44)
-                                .background(.red.opacity(0.12), in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.red)
-                        .disabled(!canEndSession)
-                        .accessibilityLabel("End conversation")
-                        .accessibilityIdentifier("talk.end")
-                    }
-                }
-            }
-            .frame(height: 78)
+            primaryMicrophoneButton(diameter: 76)
+                .frame(height: 78)
         }
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 20)
         .padding(.top, 10)
         .padding(.bottom, 6)
-        .background(.bar)
+        .background(TranslatorTheme.canvas)
     }
 
     private func primaryMicrophoneButton(diameter: CGFloat) -> some View {
@@ -524,6 +663,14 @@ struct ContinuousConversationView: View {
         .accessibilityLabel(primaryActionLabel)
         .accessibilityHint(primaryActionHint)
         .accessibilityIdentifier("talk.primary-microphone")
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { microphoneFrame = $0 }
+    }
+
+    private var endConversationButton: some View {
+        Button("End", role: .destructive) { coordinator.endSession() }
+            .disabled(!canEndSession)
+            .accessibilityLabel("End conversation")
+            .accessibilityIdentifier("talk.end")
     }
 
     private var speakerPreferenceButton: some View {
@@ -549,12 +696,11 @@ struct ContinuousConversationView: View {
     private var overflowMenu: some View {
         Menu {
             if coordinator.isRunning {
-                Button("End conversation", systemImage: "stop.fill", role: .destructive) {
-                    coordinator.endSession()
+                if showsWaveLayout {
+                    Button("Switch sides", systemImage: "arrow.left.arrow.right", action: swapLanguagePair)
                 }
-                .disabled(!canEndSession)
-                .accessibilityIdentifier("talk.end")
             } else {
+                Button("Replay tour", systemImage: "questionmark.circle") { showingTour = true }
                 Button {
                     settings.useDefaultLanguage()
                 } label: {
@@ -728,7 +874,8 @@ struct ContinuousConversationView: View {
     }
 
     private var primaryActionEnabled: Bool {
-        !recheckBeforeStarting && !coordinator.isReviewedPlaybackActive
+        if canDownloadPair { return true }
+        return !recheckBeforeStarting && !coordinator.isReviewedPlaybackActive
             && (coordinator.state != .interrupted || (canOfferStart && !languagePacks.isWorking))
             && ContinuousTalkPresentation.isPrimaryActionEnabled(
             primaryAction,
@@ -787,7 +934,9 @@ struct ContinuousConversationView: View {
     }
 
     private func performPrimaryAction() {
-        if !coreReady, canOfferStart, primaryAction == .start || primaryAction == .retry || coordinator.state == .interrupted {
+        if canDownloadPair {
+            downloadPrompt = settings.value.pair
+        } else if !coreReady, canOfferStart, primaryAction == .start || primaryAction == .retry || coordinator.state == .interrupted {
             recheckBeforeStarting = true
         } else {
             performReadyAction()
@@ -816,10 +965,6 @@ struct ContinuousConversationView: View {
             state: coordinator.state,
             hasTurns: !coordinator.turns.isEmpty
         )
-    }
-
-    private var showsEndButton: Bool {
-        coordinator.isRunning
     }
 
     private var canEndSession: Bool {

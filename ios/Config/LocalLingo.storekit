@@ -20,13 +20,13 @@
       "name": "Speak Duet",
       "subscriptions": [
         {
-          "displayPrice": "4.99",
+          "displayPrice": "8.99",
           "familyShareable": false,
           "groupNumber": 1,
           "internalID": "B896B30D-BE6D-493D-9DC7-149D3B47EAA5",
           "localizations": [
             {
-              "description": "All translation, monthly, with a two-week trial for eligible users",
+              "description": "All translation, billed monthly, with a 7-day trial for eligible subscribers.",
               "displayName": "Speak Duet Monthly",
               "locale": "en_US"
             }
@@ -41,7 +41,32 @@
             "internalID": "6471C7AE-98F4-45AC-AE94-41BD596F8392",
             "numberOfPeriods": 1,
             "paymentMode": "free",
-            "subscriptionPeriod": "P2W"
+            "subscriptionPeriod": "P1W"
+          }
+        },
+        {
+          "displayPrice": "59.99",
+          "familyShareable": false,
+          "groupNumber": 1,
+          "internalID": "DA5020E4-945B-4FF9-906E-A0370FAC3822",
+          "localizations": [
+            {
+              "description": "All translation, billed yearly, with a 7-day trial for eligible subscribers.",
+              "displayName": "Speak Duet Yearly",
+              "locale": "en_US"
+            }
+          ],
+          "productID": "speakduet.annual",
+          "recurringSubscriptionPeriod": "P1Y",
+          "referenceName": "Speak Duet Yearly",
+          "subscriptionGroupID": "88C0929C-9FB4-4ADE-9DF3-8499A2CD36D3",
+          "type": "RecurringSubscription",
+          "introductoryOffer": {
+            "displayPrice": "0",
+            "internalID": "3AFC26C1-E90F-4472-A615-A8EA2E991DA9",
+            "numberOfPeriods": 1,
+            "paymentMode": "free",
+            "subscriptionPeriod": "P1W"
           }
         }
       ]

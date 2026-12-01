@@ -55,7 +55,7 @@ ONLINE_COLLECTED_DATA_TYPES = {
 COMMERCE_REQUIRED = {
     "ACCOUNTS_ENABLED", "SUBSCRIPTIONS_ENABLED", "TRANSLATION_ACCESS_REQUIRED",
     "ONLINE_FEATURES_ENABLED", "FACE_TO_FACE_ENABLED", "GOOGLE_REVERSED_CLIENT_ID",
-    "STOREKIT_MONTHLY_PRODUCT_ID", "PRIVACY_POLICY_URL", "TERMS_URL", "SUPPORT_URL",
+    "STOREKIT_MONTHLY_PRODUCT_ID", "STOREKIT_ANNUAL_PRODUCT_ID", "PRIVACY_POLICY_URL", "TERMS_URL", "SUPPORT_URL",
 }
 ACCOUNT_COLLECTED_DATA_TYPES = {
     "NSPrivacyCollectedDataTypeName", "NSPrivacyCollectedDataTypeEmailAddress",
@@ -471,16 +471,19 @@ def validate_commerce(args: argparse.Namespace, errors: list[str]) -> int:
         if values.get(name) != "YES": errors.append(f"{name} must be YES in Commerce")
     for name in ("ONLINE_FEATURES_ENABLED", "FACE_TO_FACE_ENABLED"):
         if values.get(name) != "NO": errors.append(f"{name} must be NO in Commerce")
-    if values.get("API_BASE_URL") or values.get("STOREKIT_ANNUAL_PRODUCT_ID"):
-        errors.append("Commerce has no online API or annual product")
+    if values.get("API_BASE_URL"):
+        errors.append("Commerce has no online API")
     if values.get("APP_RUNTIME_ENVIRONMENT") != "commerce" or values.get("LOCAL_LLM_EXPERIMENT") != "0":
         errors.append("Commerce must use its offline runtime with the LLM experiment disabled")
     bundle_id = values.get("APP_BUNDLE_IDENTIFIER", "")
     if not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", bundle_id):
         errors.append("APP_BUNDLE_IDENTIFIER must be a reverse-DNS identifier")
-    product_id = values.get("STOREKIT_MONTHLY_PRODUCT_ID", "")
-    if not product_id.startswith(bundle_id + ".") or not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", product_id):
-        errors.append("The monthly product ID must be owned by APP_BUNDLE_IDENTIFIER")
+    for key in ("STOREKIT_MONTHLY_PRODUCT_ID", "STOREKIT_ANNUAL_PRODUCT_ID"):
+        product_id = values.get(key, "")
+        if not product_id.startswith(bundle_id + ".") or not re.fullmatch(r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+", product_id):
+            errors.append(f"{key} must be owned by APP_BUNDLE_IDENTIFIER")
+    if values.get("STOREKIT_MONTHLY_PRODUCT_ID") == values.get("STOREKIT_ANNUAL_PRODUCT_ID"):
+        errors.append("Monthly and annual subscriptions require distinct product IDs")
     if not re.fullmatch(r"[A-Z0-9]{10}", values.get("DEVELOPMENT_TEAM", "")):
         errors.append("DEVELOPMENT_TEAM must be a 10-character Apple Team ID")
     for name in ("PRIVACY_POLICY_URL", "TERMS_URL", "SUPPORT_URL"):

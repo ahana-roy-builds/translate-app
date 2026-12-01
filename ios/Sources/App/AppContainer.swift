@@ -1,5 +1,8 @@
 import Combine
 import Foundation
+#if DEBUG && targetEnvironment(simulator)
+import AVFoundation
+#endif
 
 @MainActor
 final class AppContainer: ObservableObject {
@@ -21,23 +24,27 @@ final class AppContainer: ObservableObject {
         let capabilities = AppCapabilities()
         buildIdentity = AppBuildIdentity(bundle: .main)
         let defaults: UserDefaults
-        let freeAccessStorage: any FreeAccessStorage
+        let subscription: SubscriptionManager
 #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("SpeakDuet.UITests") {
             defaults = UserDefaults(suiteName: "SpeakDuet.UITests")!
-            defaults.removePersistentDomain(forName: "SpeakDuet.UITests")
-            freeAccessStorage = UITestFreeAccessStorage()
+            if !ProcessInfo.processInfo.arguments.contains("SpeakDuet.UITests.returning") {
+                defaults.removePersistentDomain(forName: "SpeakDuet.UITests")
+            }
+            let subscribed = ProcessInfo.processInfo.arguments.contains("SpeakDuet.UITests.subscribed")
+            subscription = SubscriptionManager(isEnabled: capabilities.subscriptionsEnabled, entitlementLoader: {
+                subscribed ? ProEntitlement(state: .active, expirationDate: .distantFuture) : ProEntitlement()
+            })
         } else {
             defaults = .standard
-            freeAccessStorage = KeychainFreeAccessStorage()
+            subscription = SubscriptionManager(isEnabled: capabilities.subscriptionsEnabled)
         }
 #else
         defaults = .standard
-        freeAccessStorage = KeychainFreeAccessStorage()
+        subscription = SubscriptionManager(isEnabled: capabilities.subscriptionsEnabled)
 #endif
         let settings = SettingsStore(defaults: defaults, capabilities: capabilities)
-        let subscription = SubscriptionManager(isEnabled: capabilities.subscriptionsEnabled)
-        let access = TranslationAccessManager(subscription: subscription, isRequired: capabilities.translationAccessRequired, storage: freeAccessStorage)
+        let access = TranslationAccessManager(subscription: subscription, isRequired: capabilities.translationAccessRequired)
         self.access = access
         onboarding = OnboardingStore(defaults: defaults)
         authentication = AuthenticationManager(isEnabled: capabilities.accountsEnabled)
@@ -84,11 +91,22 @@ final class AppContainer: ObservableObject {
             access: access,
             onlineFeaturesEnabled: capabilities.onlineFeaturesEnabled
         )
+        var capture: any MicrophoneCapturing = MicrophoneCaptureSession()
+        var recognition: any ContinuousSpeechRecognizing = AppleContinuousSpeechRecognizer()
+        var bidirectional: any ContinuousBidirectionalTranslating = ContinuousBidirectionalTranslationEngine()
+#if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("SpeakDuet.UITests.silentSession") {
+            capture = UITestSilentMicrophone()
+            let speech = UITestSilentSpeech()
+            recognition = speech
+            bidirectional = speech
+        }
+#endif
         continuousConversation = ContinuousConversationCoordinator(
-            capture: MicrophoneCaptureSession(),
+            capture: capture,
             voiceActivity: SileroVoiceActivityDetector(),
-            recognition: AppleContinuousSpeechRecognizer(),
-            translation: ContinuousBidirectionalTranslationEngine(),
+            recognition: recognition,
+            translation: bidirectional,
             playback: PlaybackService(synthesis: AppleSpeechSynthesisEngine()),
             settings: settings,
             history: history,
@@ -102,6 +120,8 @@ final class AppContainer: ObservableObject {
 private final class UITestLanguageAssets: SpeechAssetManaging, TranslationEngine {
     private var locales: [Locale] = ProcessInfo.processInfo.arguments.contains("SpeakDuet.UITests.needsDownload")
         ? [] : AppLanguage.conversationLanguages.map(\.locale)
+
+    private var failNextFrenchInstall = ProcessInfo.processInfo.arguments.contains("SpeakDuet.UITests.retryFrench")
 
     func inventorySnapshot() async -> SpeechAssetInventorySnapshot {
         .init(maximumReservedLocales: 32, reservedLocales: locales)
@@ -122,6 +142,10 @@ private final class UITestLanguageAssets: SpeechAssetManaging, TranslationEngine
     }
 
     func installAssets(locale: Locale, onProgress: @escaping @MainActor (Double) -> Void) async throws {
+        if locale == AppLanguage.frenchFrance.locale && failNextFrenchInstall {
+            failNextFrenchInstall = false
+            throw PipelineError.assetsUnavailable("The download was interrupted.")
+        }
         if !locales.contains(locale) { locales.append(locale) }
         onProgress(1)
     }
@@ -144,18 +168,6 @@ private final class UITestLanguageAssets: SpeechAssetManaging, TranslationEngine
     func cancel() {}
 }
 
-// Isolated UI-test state; this type and launch argument have no release path.
-private final class UITestFreeAccessStorage: FreeAccessStorage {
-    private var data: Data?
-    init() {
-        if ProcessInfo.processInfo.arguments.contains("SpeakDuet.UITests.expired") {
-            let start = Date().addingTimeInterval(-FreeAccessRecord.duration - 60)
-            data = try? JSONEncoder().encode(FreeAccessRecord(startedAt: start))
-        }
-    }
-    func read() throws -> Data? { data }
-    func write(_ data: Data) throws { self.data = data }
-}
 #endif
 
 @MainActor
@@ -178,3 +190,40 @@ enum OnlineTranslationClientFactory {
         )
     }
 }
+
+#if DEBUG && targetEnvironment(simulator)
+// Exercise the real session lifecycle without recording the Mac's microphone.
+@MainActor
+private final class UITestSilentMicrophone: MicrophoneCapturing {
+    var onCaptureInterrupted: ((CaptureLifecycleEvent) -> Void)?
+    var onCaptureLimitReached: (() -> Void)?
+    var onCaptureFailed: ((String) -> Void)?
+    private(set) var isActive = false
+
+    func requestPermission() async -> Bool { true }
+
+    func start(generation: UUID, onBuffer: @escaping @MainActor (CapturedAudioBuffer) async throws -> CaptureBufferDisposition) throws -> UUID {
+        isActive = true
+        return generation
+    }
+
+    func stop() async throws { isActive = false }
+    func cancel() { isActive = false }
+}
+
+@MainActor
+private final class UITestSilentSpeech: ContinuousSpeechRecognizing, ContinuousBidirectionalTranslating {
+    func start(pair: LanguagePair, onDraft: @escaping @MainActor (ContinuousDraft?) -> Void,
+               onFailure: @escaping @MainActor (Error) -> Void) async throws {}
+    func append(_ buffer: AVAudioPCMBuffer, at audioTime: AVAudioTime?) throws {}
+    func beginUtterance(at start: CMTime) {}
+    func takeDraft(in range: CMTimeRange, onRevision: @escaping @MainActor (ContinuousDraft?) -> Void) -> ContinuousDraft? { nil }
+    func finishInput() throws -> CMTime? { nil }
+    func finalizeUtterance(in range: CMTimeRange) async throws -> LanguageDecision { throw PipelineError.noSpeech }
+    func cancelAnalysis(before time: CMTime) {}
+    func stop() {}
+    func prepare(pair: LanguagePair, strategy: OnDeviceTranslationStrategy) async throws {}
+    func translate(_ text: String, speaker: SpeakerSide, pair: LanguagePair) async throws -> String { throw PipelineError.noSpeech }
+    func cancel() {}
+}
+#endif

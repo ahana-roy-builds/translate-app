@@ -2,30 +2,45 @@ import SwiftUI
 
 @main
 struct LocalLingoApp: App {
+    var body: some Scene {
+        WindowGroup {
+            #if DEBUG
+            // Hosted unit tests configure StoreKit before its first use in this process.
+            if NSClassFromString("XCTestCase") != nil && !ProcessInfo.processInfo.arguments.contains("SpeakDuet.UITests") {
+                Color.clear
+            } else {
+                SpeakDuetRoot()
+            }
+            #else
+            SpeakDuetRoot()
+            #endif
+        }
+    }
+}
+
+private struct SpeakDuetRoot: View {
     @StateObject private var container = AppContainer()
     @Environment(\.scenePhase) private var scenePhase
 
-    var body: some Scene {
-        WindowGroup {
-            ZStack {
-                RootView(container: container)
-                    .onOpenURL { _ = container.authentication.handleURL($0) }
-                if scenePhase != .active { PrivacyCover().transition(.opacity) }
-                PrivacyShieldHost(isPresented: scenePhase != .active).frame(width: 0, height: 0)
+    var body: some View {
+        ZStack {
+            RootView(container: container)
+                .onOpenURL { _ = container.authentication.handleURL($0) }
+            if scenePhase != .active { PrivacyCover().transition(.opacity) }
+            PrivacyShieldHost(isPresented: scenePhase != .active).frame(width: 0, height: 0)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            let isActive = phase == .active
+            container.conversation.handleSceneActivity(isActive: isActive)
+            if isActive {
+                container.access.refresh()
+                Task {
+                    container.languagePacks.invalidateCatalog()
+                    await container.languagePacks.check(container.settings.value.pair)
+                }
             }
-            .onChange(of: scenePhase) { _, phase in
-                let isActive = phase == .active
-                container.conversation.handleSceneActivity(isActive: isActive)
-                if isActive {
-                    container.access.refresh()
-                    Task {
-                        container.languagePacks.invalidateCatalog()
-                        await container.languagePacks.check(container.settings.value.pair)
-                    }
-                }
-                if isActive, container.capabilities.subscriptionsEnabled {
-                    Task { await container.subscription.refresh() }
-                }
+            if isActive, container.capabilities.subscriptionsEnabled {
+                Task { await container.subscription.refresh() }
             }
         }
     }

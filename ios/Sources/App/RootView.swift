@@ -25,30 +25,39 @@ struct RootView: View {
     @ObservedObject private var settings: SettingsStore
     @ObservedObject private var languagePacks: LanguagePackManager
     @ObservedObject private var onboarding: OnboardingStore
+    @ObservedObject private var subscription: SubscriptionManager
     @ObservedObject private var access: TranslationAccessManager
     @ObservedObject private var continuous: ContinuousConversationCoordinator
     @Environment(\.scenePhase) private var scenePhase
     @State private var navigation = AppNavigation()
     @State private var confirmedSetupNeeded = false
-    @State private var showSignup = false
-    @AppStorage("SpeakDuet.HasOfferedAccount.v1") private var hasOfferedAccount = false
 
     init(container: AppContainer) {
         _container = ObservedObject(wrappedValue: container)
         _settings = ObservedObject(wrappedValue: container.settings)
         _languagePacks = ObservedObject(wrappedValue: container.languagePacks)
         _onboarding = ObservedObject(wrappedValue: container.onboarding)
+        _subscription = ObservedObject(wrappedValue: container.subscription)
         _access = ObservedObject(wrappedValue: container.access)
         _continuous = ObservedObject(wrappedValue: container.continuousConversation)
     }
 
     var body: some View {
         Group {
-            if onboarding.isComplete {
-                supportedApp
+            if container.capabilities.translationAccessRequired && !subscription.hasCheckedEntitlements {
+                ProgressView("Checking subscription…")
+            } else if !onboarding.isComplete && !access.state.allowsTranslation {
+                SpeakDuetSubscriptionView(subscription: subscription, access: access, isOnboarding: true)
+            } else if onboarding.isComplete {
+                GeometryReader { viewport in
+                    // Include both system insets so two people across the phone share its physical midpoint.
+                    let insets = viewport.safeAreaInsets
+                    let centerY = viewport.frame(in: .global).midY + (insets.bottom - insets.top) / 2
+                    supportedApp(viewportCenterY: centerY)
+                }
             } else {
                 OnboardingFlowView(onboarding: onboarding, settings: container.settings,
-                                   languagePacks: languagePacks, access: access) { navigation.splitPath = [.manual] }
+                                   languagePacks: languagePacks) { navigation.splitPath = [.manual] }
             }
         }
         .translationTask(languagePacks.translationDownloadConfiguration) { session in
@@ -57,11 +66,8 @@ struct RootView: View {
         .sheet(isPresented: $access.requestsPaywall) {
             SpeakDuetSubscriptionView(subscription: container.subscription, access: access)
         }
-        .sheet(isPresented: $showSignup) {
-            NavigationStack {
-                AccountView(authentication: container.authentication, history: container.history, settings: container.settings)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Continue as guest") { showSignup = false } } }
-            }
+        .onChange(of: onboarding.isComplete && subscription.hasCheckedEntitlements && !access.state.allowsTranslation, initial: true) { _, needsSubscription in
+            if needsSubscription { access.requestsPaywall = true }
         }
         .preferredColorScheme(settings.value.appearance.colorScheme)
         .onChange(of: settings.value.continuousTranslationStrategy) { _, _ in
@@ -70,23 +76,16 @@ struct RootView: View {
         .onChange(of: onboarding.isComplete && navigation.showsConversation && scenePhase == .active, initial: true) { _, active in
             continuous.handleSceneActivity(isActive: active)
         }
-        .onChange(of: continuous.state) { _, state in
-            if state == .ended, !continuous.turns.isEmpty,
-               !hasOfferedAccount, container.authentication.isConfigured,
-               container.authentication.user == nil {
-                hasOfferedAccount = true
-                showSignup = true
-            }
-        }
+
     }
 
-    private var supportedApp: some View {
+    private func supportedApp(viewportCenterY: CGFloat) -> some View {
         TabView(selection: $navigation.selection) {
             Tab(ConversationLayout.heldPhone.title, systemImage: "mic.fill", value: AppNavigation.Tab.talk) {
-                talkStack(layout: .heldPhone, path: $navigation.talkPath)
+                talkStack(layout: .heldPhone, path: $navigation.talkPath, viewportCenterY: viewportCenterY)
             }
             Tab(ConversationLayout.faceToFace.title, systemImage: "rectangle.split.1x2", value: AppNavigation.Tab.split) {
-                talkStack(layout: .faceToFace, path: $navigation.splitPath)
+                talkStack(layout: .faceToFace, path: $navigation.splitPath, viewportCenterY: viewportCenterY)
             }
             Tab("History", systemImage: "clock", value: AppNavigation.Tab.history) {
                 NavigationStack {
@@ -120,13 +119,16 @@ struct RootView: View {
         }
     }
 
-    private func talkStack(layout: ConversationLayout, path: Binding<[TalkDestination]>) -> some View {
+    private func talkStack(layout: ConversationLayout, path: Binding<[TalkDestination]>, viewportCenterY: CGFloat) -> some View {
         NavigationStack(path: path) {
             ContinuousConversationView(
                 coordinator: continuous, settings: settings, subscription: container.subscription,
                 network: container.network, languagePacks: languagePacks, capabilities: container.capabilities,
-                layout: layout, confirmedSetupNeeded: $confirmedSetupNeeded
+                layout: layout, viewportCenterY: viewportCenterY, confirmedSetupNeeded: $confirmedSetupNeeded,
+                isVisible: navigation.showsConversation && navigation.selection == (layout == .faceToFace ? .split : .talk),
+                openManualConversation: { path.wrappedValue.append(.manual) }
             )
+            .environmentObject(onboarding)
             .navigationDestination(for: TalkDestination.self, destination: destination)
         }
     }

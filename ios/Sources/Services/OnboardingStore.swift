@@ -9,6 +9,7 @@ final class OnboardingStore: ObservableObject {
 
     struct Progress: Codable, Equatable {
         var completedVersion = 0
+        var tourPending: Bool?
         var step = 0
         var defaultLanguage: AppLanguage?
         var partnerLanguage: AppLanguage?
@@ -33,6 +34,7 @@ final class OnboardingStore: ObservableObject {
         }
         settings.value.defaultLanguage = language
         settings.value.pair = LanguagePair(traveler: language, local: partner)
+        progress.tourPending = true
         progress.completedVersion = Self.currentVersion
         return true
     }

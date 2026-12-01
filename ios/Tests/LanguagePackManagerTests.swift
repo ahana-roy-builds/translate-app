@@ -479,7 +479,6 @@ final class LanguagePackManagerTests: XCTestCase {
         await waitUntil { speech.installStarted }
         XCTAssertEqual(manager.installationProgress ?? -1, 0.25, accuracy: 0.001)
 
-        installTask.cancel()
         manager.cancelInstallation()
         speech.emitProgress(0.9)
         await installTask.value

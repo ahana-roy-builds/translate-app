@@ -91,7 +91,8 @@ enum AppLanguage: String, CaseIterable, Codable, Identifiable, Hashable, Sendabl
     }
 }
 
-struct LanguagePair: Codable, Equatable, Hashable, Sendable {
+struct LanguagePair: Codable, Equatable, Hashable, Identifiable, Sendable {
+    var id: Self { self }
     var traveler: AppLanguage = .englishUS
     var local: AppLanguage = .spanishSpain
 
@@ -129,7 +130,7 @@ enum ConversationLayout: String, Codable, CaseIterable, Identifiable, Equatable,
     case heldPhone
     case faceToFace
     var id: String { rawValue }
-    var title: String { self == .heldPhone ? "Conversation Mode" : "Face to Face" }
+    var title: String { self == .heldPhone ? "Side by Side" : "Face to Face" }
 }
 
 enum RoutingPreference: String, Codable, CaseIterable, Identifiable, Equatable, Sendable {
@@ -445,6 +446,22 @@ struct TripReadiness: Equatable, Sendable {
     var speakTraveler: ComponentReadiness = .unknown
     var speakLocal: ComponentReadiness = .unknown
     var isReady: Bool { [listenTraveler, listenLocal, listenPair, translateForward, translateReverse, speakTraveler, speakLocal].allSatisfy { $0 == .ready } }
+    var coreUnavailable: Bool {
+        [listenTraveler, listenLocal, translateForward, translateReverse].contains(.unavailable)
+    }
+
+    var manualOnlyReady: Bool { listenPair == .unavailable && isManualReady(requiringVoices: false) }
+
+    var downloadLanguages: String {
+        guard let pair else { return "languages" }
+        // Translation availability is reported for a direction, not an individual language.
+        if translateForward == .ready && translateReverse == .ready {
+            if listenTraveler == .ready && listenLocal == .downloadRequired { return pair.local.displayName }
+            if listenLocal == .ready && listenTraveler == .downloadRequired { return pair.traveler.displayName }
+        }
+        return ContinuousModePolicy.languageNames(for: pair)
+    }
+
     func isManualReady(requiringVoices: Bool) -> Bool {
         let core = [listenTraveler, listenLocal, translateForward, translateReverse]
             .allSatisfy { $0 == .ready }

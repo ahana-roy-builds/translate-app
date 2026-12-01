@@ -91,7 +91,7 @@ The matrix also writes `matrix-score.json` using the checked-in reviewed transcr
    identifier from `Debug.local.xcconfig`, then run the app from Xcode.
 3. Allow microphone and speech-recognition access. Keep the phone online for
    this one-time preparation phase.
-4. Select the two languages at the top of Face to Face or Conversation Mode, open **Manage Language Packs**,
+4. Select the two languages at the top of Face to Face or Side by Side, open **Manage Language Packs**,
    and tap **Download and verify selected pair**. Selecting a language checks
    readiness but does not download it.
 5. Wait until Listen for both selected languages, Translate both directions,
@@ -110,7 +110,7 @@ translation directions are available on the current iPhone.
 Debug and the offline Private Beta configuration additionally expose
 `Hindi (Beta)` for English-Hindi conversations only. Hindi uses Apple's local
 `DictationTranscriber`; it never falls back to network speech recognition.
-In Face to Face and Conversation Mode, translations play automatically when Speak is on. The speaker
+In Face to Face and Side by Side, translations play automatically when Speak is on. The speaker
 button replays a translation. If the app cannot tell which language was spoken,
 choose the language to finish translating that turn.
 
@@ -207,7 +207,7 @@ interruption/cancellation, and the 30-second manual capture limit.
 
 ### Continuous pair mode
 
-Face to Face opens by default with one panel for each reader. Conversation Mode shows both speakers in one upright transcript. Both modes run locally.
+Face to Face opens by default with one panel for each reader. Side by Side shows both speakers in one upright transcript. Both modes run locally.
 The microphone starts only when the center control is tapped. While active, it
 uses the bundled Silero VAD Core ML model to find utterance boundaries and runs
 the two selected Listen models on the same audio. For turns that include English,

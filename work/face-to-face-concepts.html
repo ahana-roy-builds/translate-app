@@ -1,0 +1,92 @@
+<div id="duet-lab">
+<div class="viz-carousel viz-dotted-background" aria-label="Face-to-face conversation designs">
+<section data-variant="Wave ribbon" aria-label="Wave ribbon"></section>
+<section data-variant="Ripple" aria-label="Ripple" hidden></section>
+<section data-variant="Conversation cards" aria-label="Conversation cards" hidden></section>
+</div>
+<template>
+<div class="duet-stage"><div class="duet-phone">
+<div class="seat upper" lang="es"><header><span>Español</span><i data-lucide="chevron-down"></i></header><div class="history"></div><div class="current"><small></small><p></p></div></div>
+<div class="bridge" aria-hidden="true"><div class="signal"></div></div>
+<div class="seat lower"><header><span>English</span><i data-lucide="chevron-down"></i></header><div class="history"></div><div class="current"><small></small><p></p></div></div>
+</div>
+<div class="demo-controls"><button class="btn btn-secondary step" type="button">Next moment</button><button class="btn btn-primary play" type="button">Play exchange</button></div><span class="phase text-small" aria-live="polite"></span>
+</div>
+</template>
+<style>
+#duet-lab .duet-stage{display:grid;justify-items:center;gap:10px;padding:12px 8px 8px}
+#duet-lab .duet-phone{color-scheme:light dark;--ink:light-dark(#102e30,#e9f8f5);--sub:light-dark(#43655f,#aac8c1);--mint:light-dark(#087d70,#72e9cd);--paper:light-dark(#fcfaf4,#101e20);--other:light-dark(#e3f3ed,#183331);width:min(100%,300px);border:5px solid #263939;box-sizing:border-box;border-radius:30px;overflow:hidden;color:var(--ink);background:var(--paper);font-family:-apple-system,BlinkMacSystemFont,'Helvetica Neue',sans-serif}
+#duet-lab .seat{height:191px;box-sizing:border-box;padding:18px 20px;display:flex;flex-direction:column;gap:8px}
+#duet-lab .upper{transform:rotate(180deg);background:var(--other)}
+#duet-lab .seat header{display:flex;align-items:center;gap:4px;font-size:14px;font-weight:650;color:var(--sub)}
+#duet-lab .seat header svg{width:12px;height:12px}
+#duet-lab .seat small{font-size:12px;color:var(--sub);font-weight:550}
+#duet-lab .seat p{margin:3px 0 0;font-size:23px;line-height:1.12;font-weight:580;letter-spacing:-.03em;text-wrap:pretty}
+#duet-lab .history{font-size:13px;line-height:1.2;color:var(--sub)}
+#duet-lab .history:empty{display:none}
+#duet-lab .bridge{height:48px;display:grid;place-items:center;background:#183b38;color:#8defd4}
+#duet-lab .signal{display:flex;align-items:center;justify-content:center;gap:3px;height:40px;position:relative}
+#duet-lab .signal b{display:block;background:currentColor;border-radius:99px;width:4px;height:var(--h);transition:transform .35s}
+#duet-lab .demo-controls{display:flex;gap:8px}
+#duet-lab .phase{min-height:18px}
+#duet-lab .ripple .seat{align-items:center;text-align:center;justify-content:center}
+#duet-lab .ripple .history{display:none}
+#duet-lab .ripple .seat p{font:500 28px/1.13 Georgia,serif;letter-spacing:-.035em}
+#duet-lab .ripple .bridge{background:linear-gradient(var(--other) 50%,var(--paper) 50%);color:var(--mint)}
+#duet-lab .ripple .signal{height:45px;width:45px;border-radius:50%;background:var(--paper);border:1px solid var(--mint)}
+#duet-lab .ripple .signal b{position:absolute;width:var(--h);height:var(--h);border:1px solid currentColor;background:transparent}
+#duet-lab .ripple .signal b:first-child{background:currentColor}
+#duet-lab .cards .seat{background:var(--paper)}
+#duet-lab .cards .current{padding:8px 12px;background:var(--other);border-radius:13px 13px 13px 3px}
+#duet-lab .cards .current p{font-size:20px}
+#duet-lab .cards .bridge{background:var(--other);color:var(--mint)}
+#duet-lab .cards .signal b{width:8px;height:8px}
+#duet-lab .speaking .signal b{animation:duetVoice .72s ease-in-out var(--d) alternate infinite}
+#duet-lab .resolving .signal b{animation:duetResolve .72s ease-in-out var(--d) alternate infinite}
+@keyframes duetVoice{to{transform:scaleY(.4);opacity:.6}}
+@keyframes duetResolve{to{transform:scale(.55);opacity:.35}}
+@media(prefers-reduced-motion:reduce){#duet-lab .signal b{animation:none!important;transition:none}}
+</style>
+<script>
+(()=>{
+ const root=document.getElementById('duet-lab');
+ const stages=[
+ ['English · Speaking','You said','Where is','Escuchando','…','speaking'],
+ ['English · Speaking','You said','Where is the station?','Escuchando','…','speaking'],
+ ['English → Spanish · Translating','You said','Where is the station?','Traduciendo','…','resolving'],
+ ['Spanish translation ready','You said','Where is the station?','Traducción','¿Dónde está la estación?','ready'],
+ ['Spanish · Speaking','Your words','Where is the station?','Dijiste','A cinco','speaking'],
+ ['Spanish · Speaking','Your words','Where is the station?','Dijiste','A cinco minutos a pie.','speaking'],
+ ['Spanish → English · Translating','Translating','…','Dijiste','A cinco minutos a pie.','resolving'],
+ ['English translation ready','Translation','A five-minute walk.','Dijiste','A cinco minutos a pie.','ready']
+ ];
+ root.querySelectorAll('[data-variant]').forEach((section,index)=>{
+   section.append(root.querySelector('template').content.cloneNode(true));
+   const phone=section.querySelector('.duet-phone'), signal=section.querySelector('.signal');
+   phone.classList.add(['ribbon','ripple','cards'][index]);
+   const heights=[[4,6,11,17,8,24,32,18,27,13,7,19,30,22,12,6,4],[8,21,35],[8,8,8,8,8]][index];
+   for(const [i,h] of heights.entries()){const b=document.createElement('b');b.style.setProperty('--h',h+'px');b.style.setProperty('--d',(-i*.14)+'s');signal.append(b)}
+   let pos=3,timer=null;
+   const play=section.querySelector('.play'),phase=section.querySelector('.phase');
+   function draw(){
+     const [state,el,et,sl,st,motion]=stages[pos];
+     for(const [side,label,text,prior] of [['lower',el,et,'Where is the station?'],['upper',sl,st,'¿Dónde está la estación?']]){
+       const pane=phone.querySelector('.'+side);
+       pane.querySelector('small').textContent=label;
+       pane.querySelector('p').textContent=text;
+       pane.querySelector('.history').textContent=pos>=4&&text!==prior?(side==='upper'?'Traducción · ':'You said · ')+prior:'';
+     }
+     if(index===2)signal.style.flexDirection=pos<4?'row':'row-reverse';
+     phone.classList.remove('speaking','resolving','ready');phone.classList.add(motion);
+     phase.textContent=state;
+   }
+   function stop(){clearTimeout(timer);timer=null;play.textContent='Play exchange'}
+   function advance(){if(pos===7 || section.hidden){stop();return}pos++;draw();timer=setTimeout(advance,pos===3?1400:850)}
+   play.onclick=()=>{if(timer){stop();return}pos=0;draw();play.textContent='Pause preview';timer=setTimeout(advance,850)};
+   section.querySelector('.step').onclick=()=>{stop();pos=(pos+1)%stages.length;draw()};
+   draw();
+   if(globalThis.Tweak){const settings={size:23};const p=phone.querySelectorAll('.current p');const t=new Tweak({container:phone,onChange:()=>p.forEach(e=>e.style.fontSize=settings.size+'px')});settings.size=[23,28,20][index];t.addSlider(settings,'size',{label:'Transcript size',min:18,max:28,step:1,unit:'px'})}
+ });
+})();
+</script>
+</div>

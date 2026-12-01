@@ -21,6 +21,9 @@ final class OnboardingTests: XCTestCase {
         restored.progress.partnerLanguage = .japaneseJapan
         XCTAssertTrue(restored.complete(settings: settings))
         XCTAssertTrue(OnboardingStore(defaults: defaults).isComplete)
+        XCTAssertEqual(OnboardingStore(defaults: defaults).progress.tourPending, true)
+        restored.progress.tourPending = false
+        XCTAssertEqual(OnboardingStore(defaults: defaults).progress.tourPending, false)
         XCTAssertEqual(settings.value.defaultLanguage, .frenchFrance)
         XCTAssertEqual(settings.value.pair, LanguagePair(traveler: .frenchFrance, local: .japaneseJapan))
         settings.value.pair = settings.value.pair.swapped

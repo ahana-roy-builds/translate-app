@@ -72,7 +72,7 @@ required by the launch checklist.
 | D-19 | Accepted | Anchor release evidence in GitHub OIDC/Sigstore attestations and digest-bound approvals. |
 | D-20 | Accepted | Let any iPhone that can install iOS 26 launch, then gate continuous and locally resolved recording on selected-pair capability and readiness. |
 | D-21 | Accepted | Expose English-Hindi only as `Hindi (Beta)` in Debug and the offline Private Beta; omit it from standard TestFlight and Release until physical-device gates pass. |
-| D-22 | Accepted | Speak Duet gates all new translation after a device-local free period, with one monthly subscription and optional Apple/Google accounts. |
+| D-22 | Amended | Speak Duet uses monthly and yearly subscriptions with a seven-day StoreKit trial and optional Apple/Google profiles. |
 
 ## Detailed decisions
 
@@ -620,6 +620,12 @@ safety, performance, stability, and reviewer gates pass on the required device
 tiers.
 
 ### D-22 — Speak Duet offline commerce and optional accounts
+
+**November 26 amendment.** Customers choose a plan with their App Store account
+before first-time language setup. The US plans cost $8.99 monthly or $59.99 yearly.
+Eligible subscribers get a single seven-day introductory trial in the group.
+The original device-local pass and monthly-only pricing below are historical.
+Previously purchased subscriptions keep their verified StoreKit deadlines.
 
 **Decision (2026-11-04):** In this secondary repository, Speak Duet's Debug and
 Commerce experiences offer 14 elapsed days from first use on each device,

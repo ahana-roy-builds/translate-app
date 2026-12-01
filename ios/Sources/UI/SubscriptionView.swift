@@ -4,6 +4,7 @@ import SwiftUI
 struct SpeakDuetSubscriptionView: View {
     @ObservedObject var subscription: SubscriptionManager
     @ObservedObject var access: TranslationAccessManager
+    var isOnboarding = false
     @Environment(\.dismiss) private var dismiss
     @State private var showManageSubscriptions = false
 
@@ -12,17 +13,16 @@ struct SpeakDuetSubscriptionView: View {
             ScrollView {
                 VStack(spacing: 20) {
                     SpeakDuetLogo(height: 96)
-                    Text("Keep the conversation going").font(.largeTitle.bold()).multilineTextAlignment(.center)
-                    Text("One subscription unlocks all Speak Duet translation: continuous conversations, manual turns, and typed input. Conversation processing stays on your iPhone.")
+                    Text("Choose your plan").font(.largeTitle.bold()).multilineTextAlignment(.center)
+                    Text("Both plans include spoken and typed translation. Your conversations stay on this iPhone.")
                         .multilineTextAlignment(.center).foregroundStyle(.secondary)
-                    Text(access.state.message).font(.callout).multilineTextAlignment(.center)
+                    if access.state != .subscriptionRequired {
+                        Text(access.state.message).font(.callout).multilineTextAlignment(.center)
+                    }
 
-                    if case .freeAccess = access.state {
-                        Text("Enjoy your remaining free access. When it ends, you can choose an additional subscription trial if eligible.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    } else if subscription.isEnabled, !SubscriptionManager.productIDs.isEmpty {
+                    if subscription.isEnabled, !SubscriptionManager.productIDs.isEmpty {
                         SubscriptionStoreView(productIDs: SubscriptionManager.productIDs)
-                            .storeButton(.visible, for: .restorePurchases)
+                            .subscriptionStoreButtonLabel(.multiline)
                             .subscriptionStorePolicyDestination(url: legalURL("TERMS_URL") ?? URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!, for: .termsOfService)
                             .subscriptionStorePolicyDestination(for: .privacyPolicy) {
                                 ScrollView {
@@ -34,29 +34,37 @@ struct SpeakDuetSubscriptionView: View {
                                     }.padding()
                                 }
                             }
-                        Text("The App Store shows your eligible offer, subscription duration, and localized price before you confirm. The subscription renews automatically unless canceled.")
+                        if let annual = subscription.products.first(where: { $0.subscription?.subscriptionPeriod.unit == .year }) {
+                            let monthly = (annual.price / 12).formatted(annual.priceFormatStyle)
+                            Text("\(annual.displayPrice) billed yearly (about \(monthly) per month).")
+                                .font(.callout)
+                        }
+                        Text("Confirm with your Apple Account. After any free trial, your plan renews at the displayed price unless you cancel.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     if let error = subscription.errorMessage { Text(error).font(.footnote).foregroundStyle(.secondary) }
                     HStack {
                         Button("Restore purchases") { Task { await subscription.restore() } }
+                            .accessibilityIdentifier("paywall.restore")
                         Button("Manage subscription") { showManageSubscriptions = true }
                     }.buttonStyle(.bordered).disabled(subscription.loadingState != .idle)
                     Button("Refresh access") {
                         Task { await subscription.refresh(); access.refresh() }
                     }
-                    Text("An account is optional. Existing history remains available even when translation access ends.")
+                    Text("A separate Speak Duet profile is optional. You can still read saved conversations when a subscription ends.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }.padding()
             }
             .navigationTitle("Speak Duet")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                if !isOnboarding { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+            }
         }
         .manageSubscriptionsSheet(isPresented: $showManageSubscriptions)
         .tint(TranslatorTheme.accent)
         .task { await subscription.refresh(); access.refresh() }
         .onChange(of: subscription.entitlement) { _, value in
-            if value.hasPro { dismiss() }
+            if value.hasPro && !isOnboarding { dismiss() }
         }
     }
 

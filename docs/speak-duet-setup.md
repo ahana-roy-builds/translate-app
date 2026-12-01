@@ -7,17 +7,17 @@ so existing data and the test suite continue to work.
 ## Implemented behavior
 
 - Required, resumable onboarding explicitly selects a default language and a
-  different conversation language. Download and start prepares the pair and opens
-  Talk after both translation directions are ready. Pairs that only support
+  different conversation language. The app prepares the pair automatically and opens
+  Face to Face after both translation directions are ready. Pairs that only support
   manual turns offer a labeled manual conversation instead.
-- Completing onboarding activates 14 elapsed days of translation on that
-  device, without registering an account or authorizing billing.
-- One monthly subscription unlocks all new continuous, manual, typed, and
-  corrected translations. Existing text, sharing, deletion, and replay remain
-  available when access expires.
-- The local StoreKit configuration models US$4.99/month with a two-week
-  introductory free trial. Actual distribution pricing and offer eligibility
-  come from App Store Connect and StoreKit, never hardcoded UI copy.
+- The paywall appears before first-time language setup. Confirm a monthly or
+  yearly plan with the App Store account, or restore an existing purchase.
+- Both plans unlock the same translation features. In the US the monthly plan
+  is $8.99 and the yearly plan is $59.99 billed annually (about $5.00/month).
+  Both have a seven-day introductory trial for eligible subscribers. StoreKit
+  supplies localized prices, eligibility and signed entitlement deadlines.
+- Existing history and replay remain available on expiry. The old device-local
+  free pass no longer authorizes new translation.
 - Optional Apple and Google authentication uses Firebase Authentication.
   Guests have no Firebase account. Sign-out does not cancel Apple billing.
 - Accounts store identity only. Default language, settings, and history are
@@ -25,13 +25,6 @@ so existing data and the test suite continue to work.
   is linked. Provider SDKs include their own privacy manifests.
 - Deletion reauthenticates, revokes Apple authorization when applicable,
   deletes the Firebase identity, and optionally erases local text history.
-
-The initial free record is stored in a non-synchronizing, device-only Keychain
-item. It is independent of onboarding/settings resets and account sign-out.
-It provides best-effort device-local enforcement: erased devices, Keychain
-loss, and deliberate clock manipulation are not reliably prevented. Reinstall
-retention is not guaranteed. This is the explicitly selected first version,
-not a server-backed once-per-person trial.
 
 ## Local development
 
@@ -52,9 +45,10 @@ authenticated state. Live Apple sign-in also requires the Apple capability
 and a paid developer team; the default free-Personal-Team Debug entitlement
 does not enable it.
 
-The unit tests inject clocks/storage and exercise a genuine StoreKitTest
-purchase, failed price loading, and expiry. UI tests use isolated Debug-only
-onboarding/free-access fixtures and attach normal/accessibility screenshots.
+The unit tests inject a clock and verified entitlement states, and the
+StoreKitTest suite exercises monthly and annual purchases, failed price
+loading, and expiry. UI tests use isolated Debug-only subscribed and
+unsubscribed fixtures and attach normal/accessibility screenshots.
 These fixture launch arguments and storage are absent from Commerce binaries.
 If the simulator StoreKitTest service cannot persist its test controls, the
 purchase integration test explicitly skips with that reason. Entitlement
@@ -89,10 +83,9 @@ provisioning, but the subsequent signed Organizer archive succeeded under the
 same team. User reports App Store Connect distribution/upload completed;
 Apple processing and TestFlight installation remain pending.
 The ignored `Commerce.local.xcconfig` has been prepared with that team, bundle
-ID, and monthly product ID. The user has also confirmed creation of
-`com.ahanaroy.speakduet.monthly` with the US$4.99 monthly price and two-week
-introductory free trial. App Store Connect settings have not been independently
-inspected from this workspace.
+ID, and monthly product ID. The user previously confirmed creation of
+`com.ahanaroy.speakduet.monthly` under the original pricing. The two-plan
+catalog and one-week offers still need configuration in App Store Connect.
 
 Firebase provider setup can proceed in parallel with development, local
 StoreKit testing, and release preparation. The matching Firebase file and
@@ -122,13 +115,12 @@ commercial build:
    On another checkout, supply the ignored file and regenerate the project.
    A configuration for the Debug bundle is a different Firebase iOS app from
    the distribution bundle. Do not commit the local Firebase file.
-4. Subscription creation is complete per user confirmation: one group and
-   monthly product `com.ahanaroy.speakduet.monthly`, US$4.99/month, and a
-   two-week free introductory offer. Complete any remaining commercial
-   agreements, banking/tax setup, and product review metadata. Keep Family
-   Sharing disabled for this first version. The development
-   `speakduet.monthly` ID is only for local StoreKit tests and must not be used
-   as the distribution product ID.
+4. In App Store Connect, update `com.ahanaroy.speakduet.monthly` to $8.99/month
+   and create `com.ahanaroy.speakduet.annual` at $59.99/year for the US. Use the
+   same subscription group and service level and set a one-week free introductory
+   offer on both products. Check effective dates, existing subscriber pricing,
+   availability and product review metadata. The development product IDs
+   `speakduet.monthly` and `speakduet.annual` belong to the local StoreKit file.
 5. The [Speak Duet privacy policy and support pages](../distribution/speak-duet/)
    are published on GitHub Pages and verified over HTTPS. Their actual URLs
    are configured in Commerce; enter the same URLs into App Store Connect.
