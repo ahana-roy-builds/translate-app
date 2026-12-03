@@ -18,6 +18,7 @@ final class StoreKitCommerceTests: XCTestCase {
         let subscription = SubscriptionManager(isEnabled: true)
         var now = Date()
         let access = TranslationAccessManager(subscription: subscription, isRequired: true, now: { now }, runsTimer: false)
+        await subscription.refresh()
         do {
             let transaction = try await session.buyProduct(identifier: annualID)
             let expiration = try XCTUnwrap(transaction.expirationDate)
@@ -26,6 +27,12 @@ final class StoreKitCommerceTests: XCTestCase {
             throw XCTSkip("StoreKitTest rejected the purchase and could not apply the session configuration on this runtime.")
         }
         await subscription.refresh()
+        // A purchase injected by StoreKitTest can arrive through Transaction.updates
+        // after buyProduct returns. Give the app's listener time to publish it.
+        let deadline = ContinuousClock.now + .seconds(8)
+        while subscription.entitlement.productID != annualID && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+        }
         XCTAssertEqual(subscription.entitlement.productID, annualID)
         XCTAssertTrue(subscription.entitlement.isTrial)
         XCTAssertNoThrow(try access.authorizeTranslation())
@@ -70,6 +77,20 @@ final class StoreKitCommerceTests: XCTestCase {
         XCTAssertEqual(product.subscription?.subscriptionPeriod.unit, .month)
         XCTAssertEqual(annual.subscription?.subscriptionPeriod.unit, .year)
         XCTAssertEqual(product.subscription?.subscriptionGroupID, annual.subscription?.subscriptionGroupID)
+        let annualPlan = try XCTUnwrap(PaywallPlan(product: annual, eligibleForTrial: true))
+        let monthlyPlan = try XCTUnwrap(PaywallPlan(product: product, eligibleForTrial: true))
+        XCTAssertEqual(annualPlan.billingPrice, "\(annual.displayPrice)/year")
+        XCTAssertTrue(annualPlan.detail.contains((Decimal(5)).formatted(annual.priceFormatStyle)))
+        XCTAssertEqual(annualPlan.savings(comparedWith: monthlyPlan), "Save 44%")
+        XCTAssertNil(annualPlan.savings(comparedWith: nil))
+        XCTAssertNil(monthlyPlan.savings(comparedWith: monthlyPlan))
+        for plan in [annualPlan, monthlyPlan] {
+            XCTAssertEqual(plan.actionTitle, "Start your 7-day free trial")
+            XCTAssertTrue(plan.renewal.hasPrefix("Then \(plan.billingPrice)."))
+            let returning = try XCTUnwrap(PaywallPlan(product: plan.product, eligibleForTrial: false))
+            XCTAssertEqual(returning.actionTitle, "Subscribe")
+            XCTAssertEqual(returning.renewal, "\(plan.billingPrice). Automatically renews unless canceled.")
+        }
         for plan in [product, annual] {
             let offer = try XCTUnwrap(plan.subscription?.introductoryOffer)
             XCTAssertEqual(offer.paymentMode, .freeTrial)
@@ -88,6 +109,8 @@ final class StoreKitCommerceTests: XCTestCase {
         try await session.setSimulatedError(.generic(.networkError(URLError(.notConnectedToInternet))), forAPI: .loadProducts)
         await subscription.refresh()
         XCTAssertNotNil(subscription.errorMessage)
+        XCTAssertTrue(subscription.products.isEmpty)
+        XCTAssertTrue(subscription.eligibleIntroductoryProductIDs.isEmpty)
         XCTAssertTrue(subscription.hasPro, "Price loading failure erased an active verified transaction")
 
         try await session.setSimulatedError(nil, forAPI: .loadProducts)

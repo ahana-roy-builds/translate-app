@@ -124,6 +124,8 @@ targets:
     platform: iOS
     sources:
       - path: UITests
+      - path: Config/LocalLingo.storekit
+        buildPhase: resources
     dependencies:
       - target: LocalLingo
     configFiles:

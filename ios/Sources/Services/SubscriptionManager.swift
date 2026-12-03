@@ -96,6 +96,8 @@ final class SubscriptionManager: ObservableObject, SubscriptionEntitlementObserv
             eligibleIntroductoryProductIDs = eligible
         } catch {
             guard generation == operationGeneration else { return }
+            products = []
+            eligibleIntroductoryProductIDs = []
             errorMessage = "The App Store could not load pricing. Existing verified access is still available until its expiration. Reconnect to purchase or check a renewal."
         }
         loadingState = .idle
@@ -155,6 +157,7 @@ final class SubscriptionManager: ObservableObject, SubscriptionEntitlementObserv
             guard generation == operationGeneration else { return }
             entitlement = updated
             hasCheckedEntitlements = true
+            if !updated.hasPro { errorMessage = "No active subscription was found for this Apple Account." }
         } catch {
             guard generation == operationGeneration else { return }
             entitlement = await readEntitlement()

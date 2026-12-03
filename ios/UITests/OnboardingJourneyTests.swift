@@ -1,3 +1,4 @@
+import StoreKitTest
 import XCTest
 
 @MainActor
@@ -106,24 +107,68 @@ final class OnboardingJourneyTests: XCTestCase {
         app.terminate()
         app.launchArguments = ["SpeakDuet.UITests", "SpeakDuet.UITests.returning"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Choose your plan"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["Speak Duet Pro"].waitForExistence(timeout: 12))
         tap("Done", in: app)
         history.tap()
         XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
         split.tap()
         tap("talk.primary-microphone", in: app)
-        XCTAssertTrue(app.staticTexts["Choose your plan"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Speak Duet Pro"].waitForExistence(timeout: 10))
     }
 
     func testNewUserSeesPaywallBeforeLanguageSetup() {
         let app = XCUIApplication()
         app.launchArguments = ["SpeakDuet.UITests"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Choose your plan"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["Speak Duet Pro"].waitForExistence(timeout: 12))
         XCTAssertTrue(app.buttons["paywall.restore"].exists)
         XCTAssertFalse(app.buttons["onboarding.continue"].exists)
         XCTAssertFalse(app.buttons["talk.primary-microphone"].exists)
         XCTAssertFalse(app.buttons["Done"].exists)
+        XCTAssertTrue(app.staticTexts["Two-way voice translation"].exists)
+        app.buttons["Privacy"].tap()
+        XCTAssertTrue(app.navigationBars["Speak Duet privacy"].waitForExistence(timeout: 5))
+    }
+
+    func testPaywallSelectsAnnualFirstAndUpdatesForMonthly() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("Uses the local simulator StoreKit catalog.")
+        #else
+        continueAfterFailure = false
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "LocalLingo", withExtension: "storekit"))
+        let session = try SKTestSession(contentsOf: url)
+        session.resetToDefaultState()
+        session.disableDialogs = true
+        try XCTSkipUnless(session.disableDialogs, "This runtime cannot configure the StoreKit test catalog.")
+        session.clearTransactions()
+        defer { session.clearTransactions(); session.resetToDefaultState() }
+        let app = XCUIApplication()
+        app.launch()
+        let annual = app.buttons["paywall.annual"]
+        let monthly = app.buttons["paywall.monthly"]
+        XCTAssertTrue(annual.waitForExistence(timeout: 12))
+        XCTAssertTrue(annual.isSelected)
+        XCTAssertTrue(annual.label.contains("Save 44%"))
+        XCTAssertTrue(app.staticTexts["paywall.renewal"].label.contains("$59.99/year"))
+        attach(app, named: "Speak Duet Pro annual plan")
+        monthly.tap()
+        XCTAssertTrue(monthly.isSelected)
+        XCTAssertFalse(annual.isSelected)
+        XCTAssertTrue(app.staticTexts["paywall.renewal"].label.contains("$8.99/month"))
+        let checkout = app.buttons["paywall.purchase"]
+        for productID in ["speakduet.monthly", "speakduet.annual"] {
+            if productID == "speakduet.annual" {
+                app.terminate()
+                session.clearTransactions()
+                app.launch()
+                XCTAssertTrue(annual.waitForExistence(timeout: 12))
+                XCTAssertTrue(annual.isSelected)
+            }
+            checkout.tap()
+            XCTAssertTrue(checkout.waitForNonExistence(timeout: 12))
+            XCTAssertTrue(session.allTransactions().contains { $0.productIdentifier == productID })
+        }
+        #endif
     }
 
     func testTourMicStartsFocusedConversationAndEndRestoresBothLayouts() throws {
