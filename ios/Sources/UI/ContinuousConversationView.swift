@@ -320,8 +320,12 @@ struct ContinuousConversationView: View {
     }
 
     private var isFocusedOnConversation: Bool {
-        if case .paused = coordinator.state { return false }
-        return coordinator.isRunning && coordinator.state != .preparing
+        switch coordinator.state {
+        case .listening, .catchingUp, .pausedForPlayback, .pausing, .resuming:
+            true
+        case .idle, .preparing, .paused, .ending, .ended, .failed, .interrupted:
+            false
+        }
     }
 
     private var shouldOfferTour: Bool {

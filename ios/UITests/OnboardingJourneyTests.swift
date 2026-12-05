@@ -224,7 +224,9 @@ final class OnboardingJourneyTests: XCTestCase {
             confirmClear(in: app)
             XCTAssertTrue(mic.wait(for: \.label, toEqual: "Start continuous conversation", timeout: 10))
             XCTAssertTrue(app.tabBars.buttons["History"].isHittable)
-            XCTAssertTrue(app.buttons["talk.traveler-language"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+            app.buttons["talk.traveler-language"].tap()
+            XCTAssertTrue(app.navigationBars["First Language"].waitForExistence(timeout: 5))
+            tap("Done", in: app)
             if tab == "Face to Face" {
                 XCTAssertEqual(mic.frame.midY, readyMicY, accuracy: 1, "Ending moved the Face to Face mic")
                 FaceToFaceFrames(app).assertBalanced()
