@@ -47,6 +47,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
     private let playback: PlaybackService
     private let settings: SettingsStore
     private let history: HistoryStore
+    private var isConversationPreview = false
     private let access: (any TranslationAuthorizing)?
     private let extractor = CriticalEntityExtractor()
 
@@ -169,9 +170,16 @@ final class ContinuousConversationCoordinator: ObservableObject {
 
     func start(pair: LanguagePair) {
         guard !state.isRunning, reviewedPlaybackTask == nil else { return }
-        do { try access?.authorizeTranslation() } catch {
-            errorMessage = localizedMessage(for: error)
-            return
+        let preview = access?.beginConversationPreview() == true
+        if !preview {
+            do { try access?.authorizeTranslation() } catch {
+                access?.resumeAfterPurchase { [weak self] in
+                    guard let self, self.settings.value.pair == pair else { return }
+                    self.start(pair: pair)
+                }
+                errorMessage = localizedMessage(for: error)
+                return
+            }
         }
         stopImmediately(finalState: .idle, clearConversation: true)
         guard ContinuousModePolicy.supports(pair) else {
@@ -182,6 +190,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
             return
         }
 
+        isConversationPreview = preview
         let generation = UUID()
         let translationStrategy = settings.value.continuousTranslationStrategy
         sessionGeneration = generation
@@ -575,7 +584,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
         generation: UUID
     ) async {
         do {
-            try access?.authorizeTranslation()
+            try authorizeConversation()
             try validate(generation)
             isRequestingPermission = true
             let permissionGranted = await capture.requestPermission()
@@ -607,7 +616,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
     }
 
     private func startCapture(generation: UUID) throws {
-        try access?.authorizeTranslation()
+        try authorizeConversation()
         try validate(generation)
         try capture.start(generation: generation) { [weak self] captured in
             guard let self else { return .finish(.finished) }
@@ -651,7 +660,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
         ))
         try validate(generation)
         if result.events.contains(where: { if case .speechStarted = $0 { true } else { false } }) {
-            try access?.authorizeTranslation()
+            try authorizeConversation()
             utteranceWasAuthorized = true
         }
         let shouldPauseForPlayback = handleVoiceActivityEvents(
@@ -774,7 +783,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
             do {
                 if case let .utterance(pending) = item, pending.authorizedAtSpeechStart {
                     // A bounded utterance that started with access may finish.
-                } else { try access?.authorizeTranslation() }
+                } else { try authorizeConversation() }
             } catch {
                 failSession(error, generation: generation)
                 return
@@ -1000,6 +1009,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
                 recognitionConfidence: prior.recognitionConfidence
             )
         )
+        if isConversationPreview { access?.recordConversationPreviewUse() }
         persistCurrentRecord(updatedAt: Date())
         errorMessage = nil
     }
@@ -1021,8 +1031,13 @@ final class ContinuousConversationCoordinator: ObservableObject {
         )
     }
 
+    private func authorizeConversation() throws {
+        if !isConversationPreview { try access?.authorizeTranslation() }
+    }
+
     private func commit(_ turn: ConversationTurn) {
         guard turns.count < ConversationContentPolicy.maximumTurns else { return }
+        if isConversationPreview, !turn.translatedText.isEmpty { access?.recordConversationPreviewUse() }
         turns.append(turn)
         turns.sort { $0.sequence < $1.sequence }
         persistCurrentRecord(updatedAt: Date())
@@ -1200,6 +1215,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
             isCapturePaused = false
             isPauseRequested = false
             draft = nil
+            isConversationPreview = false
             state = .ended
         } catch is CancellationError {
             return
@@ -1248,6 +1264,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
         finalState: ContinuousConversationState,
         clearConversation: Bool
     ) {
+        if clearConversation || finalState == .ended { isConversationPreview = false }
         sessionGeneration = UUID()
         preparationTask?.cancel()
         workerTask?.cancel()

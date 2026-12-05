@@ -4,68 +4,104 @@ import SwiftUI
 struct SpeakDuetSubscriptionView: View {
     @ObservedObject var subscription: SubscriptionManager
     @ObservedObject var access: TranslationAccessManager
-    var isOnboarding = false
     @Environment(\.dismiss) private var dismiss
-    @State private var showManageSubscriptions = false
+    @State private var storeReloadID = UUID()
+    @State private var selectedPlanID: Product.ID?
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    SpeakDuetLogo(height: 96)
-                    Text("Choose your plan").font(.largeTitle.bold()).multilineTextAlignment(.center)
-                    Text("Both plans include spoken and typed translation. Your conversations stay on this iPhone.")
-                        .multilineTextAlignment(.center).foregroundStyle(.secondary)
-                    if access.state != .subscriptionRequired {
-                        Text(access.state.message).font(.callout).multilineTextAlignment(.center)
-                    }
-
-                    if subscription.isEnabled, !SubscriptionManager.productIDs.isEmpty {
-                        SubscriptionStoreView(productIDs: SubscriptionManager.productIDs)
-                            .subscriptionStoreButtonLabel(.multiline)
-                            .subscriptionStorePolicyDestination(url: legalURL("TERMS_URL") ?? URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!, for: .termsOfService)
-                            .subscriptionStorePolicyDestination(for: .privacyPolicy) {
-                                ScrollView {
-                                    VStack(alignment: .leading, spacing: 16) {
-                                        Text("Speak Duet privacy").font(.title.bold())
-                                        Text("Conversation audio and text are processed on this iPhone. Audio is never saved. Optional text history stays on this iPhone until you explicitly share or delete it.")
-                                        Text("Optional Apple or Google sign-in shares account information with the selected provider and Firebase Authentication. Signing in does not upload conversation history. Apple manages purchases and subscription billing.")
-                                        if let url = legalURL("PRIVACY_POLICY_URL") { Link("Read the full privacy policy", destination: url) }
-                                    }.padding()
-                                }
-                            }
-                        if let annual = subscription.products.first(where: { $0.subscription?.subscriptionPeriod.unit == .year }) {
-                            let monthly = (annual.price / 12).formatted(annual.priceFormatStyle)
-                            Text("\(annual.displayPrice) billed yearly (about \(monthly) per month).")
-                                .font(.callout)
-                        }
-                        Text("Confirm with your Apple Account. After any free trial, your plan renews at the displayed price unless you cancel.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    if let error = subscription.errorMessage { Text(error).font(.footnote).foregroundStyle(.secondary) }
-                    HStack {
-                        Button("Restore purchases") { Task { await subscription.restore() } }
-                            .accessibilityIdentifier("paywall.restore")
-                        Button("Manage subscription") { showManageSubscriptions = true }
-                    }.buttonStyle(.bordered).disabled(subscription.loadingState != .idle)
-                    Button("Refresh access") {
-                        Task { await subscription.refresh(); access.refresh() }
-                    }
-                    Text("A separate Speak Duet profile is optional. You can still read saved conversations when a subscription ends.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }.padding()
+            Group {
+                if subscription.isEnabled, !SubscriptionManager.productIDs.isEmpty {
+                    subscriptionStore
+                } else {
+                    header
+                }
             }
-            .navigationTitle("Speak Duet")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if !isOnboarding { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
             }
         }
-        .manageSubscriptionsSheet(isPresented: $showManageSubscriptions)
         .tint(TranslatorTheme.accent)
-        .task { await subscription.refresh(); access.refresh() }
-        .onChange(of: subscription.entitlement) { _, value in
-            if value.hasPro && !isOnboarding { dismiss() }
+        .task {
+            if subscription.products.isEmpty && subscription.loadingState == .idle {
+                await subscription.refresh()
+            }
         }
+        .onChange(of: access.state.allowsTranslation) { _, allowed in
+            if allowed { dismiss() }
+        }
+    }
+
+    private var header: some View {
+        VStack(spacing: 8) {
+            SpeakDuetLogo(height: 64)
+                .accessibilityIdentifier("paywall.logo")
+            Text("Speak Duet Pro")
+                .font(.title.bold())
+                .accessibilityAddTraits(.isHeader)
+            Text("Travel anywhere. Translate offline.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                benefit("Unlimited two-way voice conversations")
+                benefit("Offline translation for supported languages")
+                benefit("No ads")
+            }
+            .font(.subheadline)
+            .multilineTextAlignment(.leading)
+            .padding(.vertical, 4)
+
+            Text("Both plans include all Pro features.")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+
+            if access.state != .subscriptionRequired {
+                Text(access.state.message).font(.callout)
+            }
+            if let error = subscription.errorMessage {
+                Text(error).font(.footnote).foregroundStyle(.secondary)
+            }
+            if subscription.products.isEmpty && subscription.loadingState == .idle {
+                Button("Try again") {
+                    storeReloadID = UUID()
+                    Task { await subscription.refresh() }
+                }
+            }
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+        .frame(maxWidth: 480)
+    }
+
+    private func benefit(_ title: LocalizedStringKey) -> some View {
+        Label {
+            Text(title)
+        } icon: {
+            Image(systemName: "checkmark.circle")
+                .foregroundStyle(.tint)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var subscriptionStore: some View {
+        SubscriptionStoreView(productIDs: SubscriptionManager.productIDs) {
+            header
+        }
+        .id(storeReloadID)
+        .subscriptionStoreControlStyle(SpeakDuetPlanPicker(selectedID: $selectedPlanID))
+        .subscriptionStoreButtonLabel(.multiline)
+        .storeButton(.hidden, for: .cancellation)
+        .storeButton(.visible, for: .restorePurchases)
+        .subscriptionStorePolicyDestination(
+            url: legalURL("TERMS_URL") ?? URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!,
+            for: .termsOfService
+        )
+        .subscriptionStorePolicyDestination(
+            url: legalURL("PRIVACY_POLICY_URL") ?? URL(string: "https://ahana-roy-builds.github.io/speak-duet-support/privacy.html")!,
+            for: .privacyPolicy
+        )
     }
 
     private func legalURL(_ key: String) -> URL? {
@@ -73,5 +109,106 @@ struct SpeakDuetSubscriptionView: View {
               let url = URL(string: value), url.scheme == "https",
               let host = url.host, !host.contains("invalid"), !host.contains("REPLACE") else { return nil }
         return url
+    }
+}
+
+
+struct SpeakDuetPlanPicker: SubscriptionStoreControlStyle {
+    @Binding var selectedID: Product.ID?
+
+    func makeBody(configuration: Configuration) -> some View {
+        let options = configuration.options
+        let currentID = configuration.autoRenewPreference?.id
+        let selection = Binding<Configuration.Option?> {
+            options.first { $0.id == selectedID }
+                ?? options.first { $0.id == currentID }
+                ?? options.first { $0.subscriptionPeriod?.unit == .year }
+                ?? options.first
+        } set: { option in
+            selectedID = option?.id
+        }
+        let monthly = configuration.allOptions.first {
+            $0.subscription?.subscriptionPeriod.unit == .month
+                && $0.subscription?.subscriptionPeriod.value == 1
+        }
+
+        SubscriptionPicker(configuration, selection: selection) { option in
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 3) {
+                    if option.subscriptionPeriod?.unit == .year {
+                        Text("Annual").font(.headline)
+                        Text("\(option.displayPrice) per year").foregroundStyle(.secondary)
+                        if let monthly, let savings = Self.annualSavings(annual: option.subscription, monthly: monthly) {
+                            Text("Save \(savings.formatted(.percent.precision(.fractionLength(0)))) vs. monthly")
+                                .foregroundStyle(.tint)
+                        }
+                    } else {
+                        Text("Monthly").font(.headline)
+                        Text("\(option.displayPrice) per month").foregroundStyle(.secondary)
+                        Text("Pay month to month").foregroundStyle(.secondary)
+                    }
+                }
+                .font(.subheadline)
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: option.isSelected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(.tint)
+                    .accessibilityHidden(true)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(option.isSelected ? .isSelected : [])
+        } confirmation: { option in
+            VStack(spacing: 5) {
+                if currentID == nil && Self.canUsePlanButton(option) {
+                    let annual = option.subscriptionPeriod?.unit == .year
+                    let freeTrial = option.activeOffer?.paymentMode == .freeTrial
+                    Button {
+                        option.subscribe()
+                    } label: {
+                        VStack(spacing: 2) {
+                            Text(freeTrial ? "Start 7-day free trial" : annual ? "Subscribe annually" : "Subscribe monthly")
+                                .font(.headline)
+                            if freeTrial {
+                                Text(annual ? "Then \(option.displayPrice)/year" : "Then \(option.displayPrice)/month")
+                                    .font(.footnote)
+                            } else {
+                                Text(annual ? "\(option.displayPrice)/year" : "\(option.displayPrice)/month")
+                                    .font(.footnote)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
+                    .accessibilityIdentifier("paywall.subscribe")
+                } else {
+                    SubscribeButton(option)
+                        .accessibilityIdentifier("paywall.subscribe")
+                }
+                Text("Automatically renews unless canceled.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private static func canUsePlanButton(_ option: Configuration.Option) -> Bool {
+        guard let period = option.subscriptionPeriod, period.value == 1,
+              period.unit == .year || period.unit == .month else { return false }
+        guard let offer = option.activeOffer else { return true }
+        return offer.paymentMode == .freeTrial && offer.periodCount == 1
+            && ((offer.period.unit == .week && offer.period.value == 1)
+                || (offer.period.unit == .day && offer.period.value == 7))
+    }
+
+    static func annualSavings(annual: Product, monthly: Product) -> Decimal? {
+        guard annual.subscription?.subscriptionPeriod.unit == .year,
+              annual.subscription?.subscriptionPeriod.value == 1,
+              monthly.subscription?.subscriptionPeriod.unit == .month,
+              monthly.subscription?.subscriptionPeriod.value == 1,
+              monthly.price > 0 else { return nil }
+        let savings = 1 - annual.price / (monthly.price * 12)
+        return savings >= Decimal(string: "0.01")! ? savings : nil
     }
 }

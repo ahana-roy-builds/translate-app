@@ -282,7 +282,7 @@ enum MixedLanguageTurn {
     // only in a mixed reading; keep arbitrary Latin words and punctuation verbatim.
     private static let englishSpelling = [
         "ऑफिस": "office", "ऑफ़िस": "office", "मीटिंग": "meeting", "मीटिंग्स": "meetings",
-        "लैपटॉप": "laptop", "क्लाइंट": "client", "प्रोजेक्ट": "project",
+        "लैपटॉप": "laptop", "क्लाइंट": "client", "प्रोजेक्ट": "project", "सिस्टर": "sister",
         "डेडलाइन": "deadline", "ईमेल": "email", "वीकेंड": "weekend",
         "डाउनलोड": "download", "अपलोड": "upload", "अपडेट": "update", "ऑनलाइन": "online"
     ]

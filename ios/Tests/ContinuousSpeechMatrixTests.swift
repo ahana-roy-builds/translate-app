@@ -45,6 +45,8 @@ final class ContinuousSpeechMatrixTests: XCTestCase {
         guard ProcessInfo.processInfo.environment["SPEECH_MATRIX"] == "1" else {
             throw XCTSkip("Opt-in physical iPhone speech matrix")
         }
+        let testsHindiWithEuropeanLanguages = ProcessInfo.processInfo.environment["SPEECH_HINDI_EUROPEAN"] == "1"
+        let strategy: OnDeviceTranslationStrategy = testsHindiWithEuropeanLanguages ? .highFidelity : .lowLatency
         let languages = AppLanguage.conversationLanguages
         let root = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "continuous-speech", withExtension: nil))
         for language in languages {
@@ -104,7 +106,7 @@ final class ContinuousSpeechMatrixTests: XCTestCase {
             for source in [pair.traveler, pair.local] {
                 let target = source == pair.traveler ? pair.local : pair.traveler
                 let refs = Self.references(source).indices.map { reference(source, $0) }
-                let engine = AppleTranslationEngine(strategy: .lowLatency)
+                let engine = AppleTranslationEngine(strategy: strategy)
                 for (idx, ref) in refs.enumerated() {
                     var d = ["expected": source.code, "target": target.code, "idx": String(idx), "ref": ref]
                     do {
@@ -173,6 +175,7 @@ final class ContinuousSpeechMatrixTests: XCTestCase {
             let capture = FakeContinuousCapture()
             let settings = SettingsStore(
                 defaults: try XCTUnwrap(UserDefaults(suiteName: UUID().uuidString)))
+            settings.value.continuousTranslationStrategy = strategy
             settings.value.autoSpeak = ProcessInfo.processInfo.environment["SPEECH_AUTO_PLAY"] == "1"
             let history = HistoryStore(local: LocalHistoryStore(inMemory: true))
             let talk = ContinuousConversationCoordinator(
@@ -357,6 +360,14 @@ final class ContinuousSpeechMatrixTests: XCTestCase {
                     }
                     XCTAssertEqual(
                         result.count, 1, "Expected one turn for \(key) fixture \(idx) spoken by \(source.code)")
+                    if testsHindiWithEuropeanLanguages, let turn = result.first {
+                        XCTAssertEqual(turn.sourceLocale, source.code)
+                        XCTAssertEqual(turn.targetLocale, target.code)
+                        XCTAssertFalse(turn.translatedText.isEmpty)
+                        XCTAssertFalse(turn.warnings.contains(.unresolvedSpeaker))
+                        XCTAssertEqual(trans.last["source"], source.code)
+                        XCTAssertEqual(trans.last["target"], target.code)
+                    }
                     if settings.value.autoSpeak {
                         try await wait(20) { talk.state == .listening && capture.isActive }
                         d["autoVoice"] = playback.completed.count > synthesesBefore ? playback.completed.last : nil

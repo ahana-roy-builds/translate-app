@@ -373,6 +373,55 @@ final class ContinuousSpeechRecognitionPolicyTests: XCTestCase {
         XCTAssertNil(MixedLanguageTurn.reading([phonetic, english], pair: pair))
     }
 
+    func testHindiSpanishSpeakerChoiceDoesNotCompareUnreportedDictationConfidence() throws {
+        let pair = LanguagePair(traveler: .spanishSpain, local: .hindiIndia)
+        let hindi = try XCTUnwrap(ContinuousLanguageDecisionPolicy.makeCandidate(
+            language: .hindiIndia, transcript: Transcript(text: "रेलवे स्टेशन कहाँ है", isFinal: true,
+                                                          confidence: nil, lowConfidenceFraction: 1),
+            constrainedLanguageProbability: 1))
+        let weakSpanish = candidate(language: .spanishSpain, text: "Relvistation, caja G.",
+                                    confidence: 0.56, lowFraction: 0, languageProbability: 1)
+        let strongSpanish = candidate(language: .spanishSpain, text: "¿Dónde está la estación de tren?",
+                                      confidence: 0.98, lowFraction: 0, languageProbability: 1)
+        XCTAssertGreaterThan(weakSpanish.score, hindi.score)
+        XCTAssertEqual(ContinuousLanguageDecisionPolicy.decide(candidates: [weakSpanish, hindi], pair: pair)?.selected.language,
+                       .hindiIndia)
+        XCTAssertEqual(ContinuousLanguageDecisionPolicy.decide(candidates: [strongSpanish, hindi], pair: pair)?.selected.language,
+                       .spanishSpain)
+        var drafts = ContinuousDraftSelector()
+        XCTAssertEqual(drafts.select(candidates: [weakSpanish, hindi], pair: pair)?.language, .hindiIndia)
+    }
+
+    func testShortFrenchFragmentDoesNotBeatFullHindiReading() {
+        let pair = LanguagePair(traveler: .hindiIndia, local: .frenchFrance)
+        let hindi = candidate(language: .hindiIndia, text: "धूप कि किस्मत € है", confidence: 0.5,
+                              lowFraction: 1, languageProbability: 1)
+        let french = candidate(language: .frenchFrance, text: "Donc", confidence: 0.86,
+                               lowFraction: 0, languageProbability: 1)
+        XCTAssertEqual(ContinuousLanguageDecisionPolicy.decide(candidates: [hindi, french], pair: pair)?.selected.language,
+                       .hindiIndia)
+    }
+
+    func testWeakHindiAndEuropeanReadingsRequireSpeakerConfirmation() {
+        let pair = LanguagePair(traveler: .frenchFrance, local: .hindiIndia)
+        let hindi = candidate(language: .hindiIndia, text: "कहाँ", confidence: 0.5,
+                              lowFraction: 1, languageProbability: 1)
+        let french = candidate(language: .frenchFrance, text: "Railway station over there",
+                               confidence: 0.85, lowFraction: 0, languageProbability: 1)
+        XCTAssertEqual(ContinuousLanguageDecisionPolicy.decide(candidates: [hindi, french], pair: pair)?.requiresSpeakerChoice,
+                       true)
+    }
+
+    func testMixedHindiKeepsSisterWhenEnglishRecognizerCorroboratesIt() {
+        let pair = LanguagePair(traveler: .hindiIndia, local: .englishUS)
+        let hindi = candidate(language: .hindiIndia, text: "मेरी सिस्टर कल आएगी।", confidence: 0.8,
+                              lowFraction: 0.1, languageProbability: 1)
+        let english = candidate(language: .englishUS, text: "sister", confidence: 0.9,
+                                 lowFraction: 0, languageProbability: 0.99)
+        XCTAssertNil(MixedLanguageTurn.reading([hindi], pair: pair))
+        XCTAssertEqual(MixedLanguageTurn.reading([hindi, english], pair: pair)?.text, "मेरी sister कल आएगी।")
+    }
+
     func testEnglishSpellingRecoveryRequiresAgreementInTheSameAudioInterval() throws {
         let pair = LanguagePair(traveler: .hindiIndia, local: .englishUS)
         var hindi = candidate(language: .hindiIndia, text: "हमें अभी ब्रेकफास्ट चाहिए।", confidence: 0.5, lowFraction: 1, languageProbability: 1)

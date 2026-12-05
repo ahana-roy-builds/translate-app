@@ -44,7 +44,13 @@ final class AppContainer: ObservableObject {
         subscription = SubscriptionManager(isEnabled: capabilities.subscriptionsEnabled)
 #endif
         let settings = SettingsStore(defaults: defaults, capabilities: capabilities)
-        let access = TranslationAccessManager(subscription: subscription, isRequired: capabilities.translationAccessRequired)
+        let access = TranslationAccessManager(subscription: subscription, isRequired: capabilities.translationAccessRequired,
+                                              previewDefaults: defaults)
+#if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("SpeakDuet.UITests.previewUsed") {
+            access.recordConversationPreviewUse()
+        }
+#endif
         self.access = access
         onboarding = OnboardingStore(defaults: defaults)
         authentication = AuthenticationManager(isEnabled: capabilities.accountsEnabled)

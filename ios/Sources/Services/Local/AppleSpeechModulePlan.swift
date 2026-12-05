@@ -79,6 +79,13 @@ struct AppleSpeechModulePlan: Sendable {
     let requestedLocale: Locale
     let supportedLocale: Locale
 
+    static func applyHindiVocabulary(to analyzer: SpeechAnalyzer) async {
+        let context = AnalysisContext()
+        context.contextualStrings[.general] = ["sister", "सिस्टर"]
+        // The hint is optional. An analyzer that rejects it can still transcribe.
+        try? await analyzer.setContext(context)
+    }
+
     static func resolve(for requestedLocale: Locale) async throws -> Self {
         let supportedLocale: Locale?
         if usesDictation(for: requestedLocale) {

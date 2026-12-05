@@ -23,7 +23,7 @@ final class SubscriptionManager: ObservableObject, SubscriptionEntitlementObserv
     enum LoadingState: Equatable { case idle, loadingProducts, purchasing(String), restoring }
 
     static var productIDs: [String] {
-        ["STOREKIT_MONTHLY_PRODUCT_ID", "STOREKIT_ANNUAL_PRODUCT_ID"].compactMap {
+        ["STOREKIT_ANNUAL_PRODUCT_ID", "STOREKIT_MONTHLY_PRODUCT_ID"].compactMap {
             guard let value = Bundle.main.object(forInfoDictionaryKey: $0) as? String,
                   !value.isEmpty, !value.contains("REPLACE") else { return nil }
             return value
@@ -155,6 +155,7 @@ final class SubscriptionManager: ObservableObject, SubscriptionEntitlementObserv
             guard generation == operationGeneration else { return }
             entitlement = updated
             hasCheckedEntitlements = true
+            if !updated.hasPro { errorMessage = "No active Speak Duet subscription was found." }
         } catch {
             guard generation == operationGeneration else { return }
             entitlement = await readEntitlement()

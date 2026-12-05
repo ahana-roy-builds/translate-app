@@ -27,6 +27,7 @@ struct ConversationView: View {
                             ForEach(ConversationLayout.allCases) { Text($0.title).tag($0) }
                         }
                     }
+                    ShareSpeakDuetMenuItem()
                     Button("Type instead", systemImage: "keyboard") { showTypedInput = true }
                         .disabled(!orchestrator.state.acceptsMicrophoneTap)
                     Button("Replay last", systemImage: "speaker.wave.2") { orchestrator.replayLast() }

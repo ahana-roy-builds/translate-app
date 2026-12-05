@@ -282,6 +282,10 @@ final class TurnSpeechSession {
                 roles.map { role in (language: language, role: role, module: plan.makeModule(for: role)) }
             }
             let analyzer = SpeechAnalyzer(modules: entries.map { $0.module.analyzerModule })
+            if pair.isEnglishHindi {
+                await AppleSpeechModulePlan.applyHindiVocabulary(to: analyzer)
+                try Task.checkCancellation()
+            }
             let tasks = entries.map { language, role, module in
                 Task {
                     do {

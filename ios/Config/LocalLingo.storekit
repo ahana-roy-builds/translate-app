@@ -27,7 +27,7 @@
           "localizations": [
             {
               "description": "All translation, billed monthly, with a 7-day trial for eligible subscribers.",
-              "displayName": "Speak Duet Monthly",
+              "displayName": "Monthly",
               "locale": "en_US"
             }
           ],
@@ -52,7 +52,7 @@
           "localizations": [
             {
               "description": "All translation, billed yearly, with a 7-day trial for eligible subscribers.",
-              "displayName": "Speak Duet Yearly",
+              "displayName": "Annual",
               "locale": "en_US"
             }
           ],

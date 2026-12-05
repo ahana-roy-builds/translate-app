@@ -300,11 +300,12 @@ enum ContinuousLanguageDecisionPolicy {
         pair: LanguagePair? = nil
     ) -> LanguageDecision? {
         let isEnglishHindi = pair?.isEnglishHindi == true
+        let isOtherHindiPair = pair?.includesHindi == true && !isEnglishHindi
         let eligible = candidates.filter { candidate in
             candidate.text.contains { $0.isLetter || $0.isNumber }
         }
         let mixed = pair.flatMap { MixedLanguageTurn.reading(eligible, pair: $0) }
-        let preferredLanguage = mixed?.language ?? (isEnglishHindi ? PairLanguageEvidencePolicy.preferredLanguage(in: eligible) : nil)
+        let preferredLanguage = mixed?.language ?? pair.flatMap { PairLanguageEvidencePolicy.preferredLanguage(in: eligible, pair: $0) }
         let ranked = eligible.sorted {
             if let preferredLanguage, $0.language != $1.language {
                 return $0.language == preferredLanguage
@@ -338,6 +339,8 @@ enum ContinuousLanguageDecisionPolicy {
         }
         if alternate == nil {
             reasons.insert(.missingAlternate)
+        } else if isOtherHindiPair && preferredLanguage == nil {
+            reasons.insert(.competingFinals)
         }
         if let probability = selected.constrainedLanguageProbability,
            probability < strongDisagreementProbability {
@@ -375,6 +378,34 @@ enum ContinuousLanguageDecisionPolicy {
 }
 
 enum PairLanguageEvidencePolicy {
+    static func preferredLanguage(in candidates: [RecognitionCandidate], pair: LanguagePair) -> AppLanguage? {
+        guard pair.includesHindi else { return nil }
+        if pair.isEnglishHindi { return preferredLanguage(in: candidates) }
+
+        let partner = pair.traveler == .hindiIndia ? pair.local : pair.traveler
+        guard let european = candidates.first(where: { $0.language == partner }),
+              let hindi = candidates.first(where: { $0.language == .hindiIndia }),
+              let languageCode = partner.locale.language.languageCode?.identifier else { return nil }
+
+        // The Hindi dictation model does not report word confidence. A short
+        // or weak competitor can outscore it even when Hindi captured the turn.
+        let europeanLetters = european.text.filter(\.isLetter).count
+        if europeanLetters >= 8, (european.confidence ?? 0) >= 0.8 {
+            let identifier = NLLanguageRecognizer()
+            identifier.processString(european.text)
+            if (identifier.languageHypotheses(withMaximum: 3)[NLLanguage(rawValue: languageCode)] ?? 0) >= 0.5 {
+                return partner
+            }
+        }
+
+        // Dictation also produces Devanagari fragments from some non-Hindi
+        // audio. Require a substantial Hindi reading before preferring it.
+        let hindiLetters = hindiScriptLetterCount(hindi.text)
+        guard hindiLetters >= 6,
+              (european.confidence ?? 0) < 0.8 || europeanLetters < 5 else { return nil }
+        return .hindiIndia
+    }
+
     static func preferredLanguage(in candidates: [RecognitionCandidate]) -> AppLanguage? {
         guard let english = candidates.first(where: { $0.language == .englishUS }),
               let hindi = candidates.first(where: { $0.language == .hindiIndia }) else { return nil }
@@ -410,11 +441,15 @@ enum PairLanguageEvidencePolicy {
     }
 
     static func hasStrongHindiScriptEvidence(_ text: String) -> Bool {
+        hindiScriptLetterCount(text) >= 2
+    }
+
+    private static func hindiScriptLetterCount(_ text: String) -> Int {
         text.unicodeScalars.reduce(into: 0) { count, scalar in
             if (0x0900...0x097F).contains(Int(scalar.value)) && CharacterSet.letters.contains(scalar) {
                 count += 1
             }
-        } >= 2
+        }
     }
 }
 
@@ -428,7 +463,7 @@ struct ContinuousDraftSelector {
             let others = candidates.filter { $0.language != mixed.language }
             return select(candidates: others + [mixed], preferredLanguage: mixed.language)
         }
-        let preferred = pair.isEnglishHindi ? PairLanguageEvidencePolicy.preferredLanguage(in: candidates) : nil
+        let preferred = PairLanguageEvidencePolicy.preferredLanguage(in: candidates, pair: pair)
         return select(candidates: candidates, preferredLanguage: preferred)
     }
 

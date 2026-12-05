@@ -2,7 +2,7 @@ import AVFoundation
 import SwiftUI
 import Translation
 
-enum TalkDestination: Hashable { case manual, languagePacks, settings }
+enum TalkDestination: Hashable { case manual, languagePacks, settings, shareApp }
 
 struct AppNavigation {
     enum Tab { case talk, split, history }
@@ -25,7 +25,6 @@ struct RootView: View {
     @ObservedObject private var settings: SettingsStore
     @ObservedObject private var languagePacks: LanguagePackManager
     @ObservedObject private var onboarding: OnboardingStore
-    @ObservedObject private var subscription: SubscriptionManager
     @ObservedObject private var access: TranslationAccessManager
     @ObservedObject private var continuous: ContinuousConversationCoordinator
     @Environment(\.scenePhase) private var scenePhase
@@ -37,18 +36,13 @@ struct RootView: View {
         _settings = ObservedObject(wrappedValue: container.settings)
         _languagePacks = ObservedObject(wrappedValue: container.languagePacks)
         _onboarding = ObservedObject(wrappedValue: container.onboarding)
-        _subscription = ObservedObject(wrappedValue: container.subscription)
         _access = ObservedObject(wrappedValue: container.access)
         _continuous = ObservedObject(wrappedValue: container.continuousConversation)
     }
 
     var body: some View {
         Group {
-            if container.capabilities.translationAccessRequired && !subscription.hasCheckedEntitlements {
-                ProgressView("Checking subscription…")
-            } else if !onboarding.isComplete && !access.state.allowsTranslation {
-                SpeakDuetSubscriptionView(subscription: subscription, access: access, isOnboarding: true)
-            } else if onboarding.isComplete {
+            if onboarding.isComplete {
                 GeometryReader { viewport in
                     // Include both system insets so two people across the phone share its physical midpoint.
                     let insets = viewport.safeAreaInsets
@@ -63,11 +57,8 @@ struct RootView: View {
         .translationTask(languagePacks.translationDownloadConfiguration) { session in
             await languagePacks.prepareTranslation(using: session)
         }
-        .sheet(isPresented: $access.requestsPaywall) {
+        .sheet(isPresented: $access.requestsPaywall, onDismiss: access.paywallDidDismiss) {
             SpeakDuetSubscriptionView(subscription: container.subscription, access: access)
-        }
-        .onChange(of: onboarding.isComplete && subscription.hasCheckedEntitlements && !access.state.allowsTranslation, initial: true) { _, needsSubscription in
-            if needsSubscription { access.requestsPaywall = true }
         }
         .preferredColorScheme(settings.value.appearance.colorScheme)
         .onChange(of: settings.value.continuousTranslationStrategy) { _, _ in
@@ -93,6 +84,7 @@ struct RootView: View {
                         .toolbar {
                             ToolbarItem(placement: .topBarTrailing) {
                                 Menu {
+                                    ShareSpeakDuetMenuItem()
                                     NavigationLink(value: TalkDestination.settings) {
                                         Label("Settings", systemImage: "gearshape")
                                     }
@@ -140,6 +132,8 @@ struct RootView: View {
             ConversationView(orchestrator: container.conversation, settings: settings, capabilities: container.capabilities)
         case .languagePacks:
             LanguagePacksView(manager: languagePacks, settings: settings)
+        case .shareApp:
+            ShareSpeakDuetView()
         case .settings:
             SettingsView(
                 settings: settings, subscription: container.subscription, access: access,

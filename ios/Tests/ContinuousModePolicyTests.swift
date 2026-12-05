@@ -11,7 +11,7 @@ final class ContinuousModePolicyTests: XCTestCase {
         var codes = [
             "es-ES", "fr-FR", "de-DE", "it-IT", "pt-BR", "ja-JP", "ko-KR"
         ]
-#if DEBUG || PRIVATE_BETA
+#if DEBUG || PRIVATE_BETA || SPEAK_DUET_HINDI_BETA
         codes.append("hi-IN")
 #endif
         return codes
@@ -1852,6 +1852,38 @@ final class ContinuousConversationCoordinatorTests: XCTestCase {
         XCTAssertEqual(harness.capture.startCount, 0)
         XCTAssertEqual(harness.coordinator.state, .idle)
         XCTAssertEqual(harness.coordinator.errorMessage, "Translation access ended.")
+    }
+
+    @MainActor
+    func testPreviewAllowsMultipleTurnsThenRequiresSubscriptionForNextConversation() async throws {
+        let suite = "SpeakDuet.PreviewCoordinatorTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let subscription = SubscriptionManager()
+        let access = TranslationAccessManager(subscription: subscription, isRequired: true,
+                                              runsTimer: false, previewDefaults: defaults)
+        let range = CMTimeRange(start: .zero, duration: CMTime(seconds: 1, preferredTimescale: 1_000))
+        let boundary: VoiceActivityEvent = .speechEnded(range: range, reason: .silence)
+        let harness = makeHarness(
+            finishBatches: [], processBatches: [[boundary], [boundary]],
+            decisions: [Self.decision(text: "hello"), Self.decision(text: "good morning")],
+            translations: ["hola", "buenos días"], access: access
+        )
+
+        harness.coordinator.start(pair: harness.pair)
+        await assertEventually { harness.coordinator.state == .listening }
+        _ = try await harness.capture.emitBuffer()
+        await assertEventually { harness.coordinator.turns.count == 1 }
+        XCTAssertFalse(access.beginConversationPreview())
+        _ = try await harness.capture.emitBuffer()
+        await assertEventually { harness.coordinator.turns.count == 2 }
+        harness.coordinator.endSession()
+        await assertEventually { harness.coordinator.state == .ended }
+        XCTAssertFalse(access.requestsPaywall)
+
+        harness.coordinator.start(pair: harness.pair)
+        XCTAssertTrue(access.requestsPaywall)
+        XCTAssertEqual(harness.coordinator.state, .ended)
     }
 
     @MainActor

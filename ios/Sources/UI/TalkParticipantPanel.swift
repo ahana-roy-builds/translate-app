@@ -13,80 +13,48 @@ struct TalkParticipantPanel: View {
     let correct: (UUID) -> Void
     let replay: (UUID) -> Void
 
-    @State private var following = true
-    @State private var userScrolling = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var words: ParticipantLabels { ParticipantLabels(language) }
     private var liveText: String? { live?.language == language ? live?.text : nil }
     private var pendingSequences: [Int] { pending.keys.filter { pending[$0]?.language == language }.sorted() }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 7, pinnedViews: [.sectionHeaders]) {
-                    Section {
-                        if turns.isEmpty && pendingSequences.isEmpty && liveText == nil {
-                            Text(words.placeholder)
-                                .font(.title3).foregroundStyle(.secondary)
-                        }
-                        ForEach(turns) { turn in
-                            committedRow(turn, current: turn.id == turns.last?.id && pendingSequences.isEmpty && liveText == nil)
-                        }
-                        ForEach(pendingSequences, id: \.self) { sequence in
-                            if let draft = pending[sequence] {
-                                draftCard(draft.text, current: sequence == pendingSequences.last && liveText == nil)
-                            }
-                        }
-                        if let liveText {
-                            draftCard(liveText, current: true)
-                                .accessibilityIdentifier("talk.draft.\(side.rawValue)")
-                        }
-                        Color.clear.frame(height: 1).id("latest")
-                    } header: {
-                        Text(language.nativeName)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(TranslatorTheme.ink)
-                            .padding(.vertical, 5)
-                            .accessibilityAddTraits(.isHeader)
-                            .accessibilityIdentifier("talk.seat-language.\(side.rawValue)")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(TranslatorTheme.canvas)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 7, pinnedViews: [.sectionHeaders]) {
+                Section {
+                    if turns.isEmpty && pendingSequences.isEmpty && liveText == nil {
+                        Text(words.placeholder)
+                            .font(.title3).foregroundStyle(.secondary)
                     }
-                }
-                .padding(.vertical, 4)
-            }
-            // The top edge of each reader's panel faces the center mic after rotation.
-            .defaultScrollAnchor(.top, for: .alignment)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: turns.last?.id)
-            .onScrollPhaseChange { _, newPhase, context in
-                if newPhase == .interacting {
-                    userScrolling = true
-                    following = false
-                }
-                if newPhase == .idle && userScrolling {
-                    userScrolling = false
-                    let geometry = context.geometry
-                    following = geometry.visibleRect.maxY >= geometry.contentSize.height - 32
-                }
-            }
-            .onAppear { proxy.scrollTo("latest", anchor: .bottom) }
-            .onChange(of: turns.last) { _, _ in if following { proxy.scrollTo("latest", anchor: .bottom) } }
-            .onChange(of: liveText) { _, _ in if following { proxy.scrollTo("latest", anchor: .bottom) } }
-            .onChange(of: pendingSequences) { _, _ in if following { proxy.scrollTo("latest", anchor: .bottom) } }
-            .overlay(alignment: .bottomTrailing) {
-                if !following && !userScrolling {
-                    Button {
-                        following = true
-                        proxy.scrollTo("latest", anchor: .bottom)
-                    } label: {
-                        Image(systemName: "arrow.down").frame(width: 44, height: 44)
-                            .foregroundStyle(TranslatorTheme.onAccent)
-                            .background(TranslatorTheme.accent, in: Circle())
+                    ForEach(turns) { turn in
+                        committedRow(turn, current: turn.id == turns.last?.id && pendingSequences.isEmpty && liveText == nil)
                     }
-                    .accessibilityLabel("Jump to latest")
+                    ForEach(pendingSequences, id: \.self) { sequence in
+                        if let draft = pending[sequence] {
+                            draftCard(draft.text, current: sequence == pendingSequences.last && liveText == nil)
+                        }
+                    }
+                    if let liveText {
+                        draftCard(liveText, current: true)
+                            .accessibilityIdentifier("talk.draft.\(side.rawValue)")
+                    }
+                } header: {
+                    Text(language.nativeName)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(TranslatorTheme.ink)
+                        .padding(.vertical, 5)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("talk.seat-language.\(side.rawValue)")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(TranslatorTheme.canvas)
                 }
             }
+            .padding(.vertical, 4)
         }
+        .modifier(TranscriptAutoScroll(jumpLabel: "Jump to latest") {
+            Image(systemName: "arrow.down").frame(width: 44, height: 44)
+                .foregroundStyle(TranslatorTheme.onAccent)
+                .background(TranslatorTheme.accent, in: Circle())
+        })
         .padding(.horizontal, 14)
         .padding(.vertical, 3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -140,6 +108,49 @@ struct TalkParticipantPanel: View {
             TalkTurnReview(turn: turn, readerLanguage: language, allowsLanguageCorrection: allowsCorrection, onSwapLanguage: { correct(turn.id) })
         }
         .modifier(TurnCard(current: current))
+    }
+}
+
+/// Follow the latest turn through layout changes unless the reader scrolls back.
+struct TranscriptAutoScroll<JumpIcon: View>: ViewModifier {
+    let jumpLabel: LocalizedStringKey
+    @ViewBuilder let jumpIcon: () -> JumpIcon
+
+    @State private var following = true
+    @State private var userScrolling = false
+    @State private var scrollPosition = ScrollPosition(edge: .bottom)
+
+    func body(content: Content) -> some View {
+        content
+            .defaultScrollAnchor(.top, for: .alignment)
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            // Drafts can wrap or be replaced by a differently sized final card.
+            .defaultScrollAnchor(following ? .bottom : nil, for: .sizeChanges)
+            .scrollPosition($scrollPosition)
+            .onScrollPhaseChange { _, newPhase, context in
+                if newPhase == .interacting {
+                    userScrolling = true
+                    following = false
+                }
+                if newPhase == .idle && userScrolling {
+                    userScrolling = false
+                    let geometry = context.geometry
+                    following = geometry.visibleRect.maxY >= geometry.contentSize.height - 32
+                    if following { scrollPosition.scrollTo(edge: .bottom) }
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if !following && !userScrolling {
+                    Button {
+                        following = true
+                        scrollPosition.scrollTo(edge: .bottom)
+                    } label: {
+                        jumpIcon()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(jumpLabel))
+                }
+            }
     }
 }
 

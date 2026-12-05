@@ -109,6 +109,10 @@ final class AppleContinuousSpeechRecognizer: ContinuousSpeechRecognizing {
 
         let options = SpeechAnalyzer.Options(priority: .userInitiated, modelRetention: .whileInUse)
         let analyzer = SpeechAnalyzer(modules: modules, options: options)
+        if pair.isEnglishHindi {
+            await AppleSpeechModulePlan.applyHindiVocabulary(to: analyzer)
+            try Task.checkCancellation()
+        }
         try await analyzer.prepareToAnalyze(in: analyzerFormat)
         try Task.checkCancellation()
 

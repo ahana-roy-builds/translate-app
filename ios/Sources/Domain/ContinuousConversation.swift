@@ -10,9 +10,21 @@ enum LocalConversationLanguagePolicy {
               availableLanguages.contains(pair.local) else {
             return false
         }
-        let usesHindi = pair.traveler == .hindiIndia || pair.local == .hindiIndia
-        guard usesHindi else { return true }
-        return Set([pair.traveler, pair.local]) == Set([.englishUS, .hindiIndia])
+        guard pair.includesHindi else { return true }
+        if pair.isEnglishHindi { return true }
+#if DEBUG
+        if ProcessInfo.processInfo.environment["SPEECH_MATRIX"] == "1",
+           ProcessInfo.processInfo.environment["SPEECH_HINDI_EUROPEAN"] == "1" {
+            let partner = pair.traveler == .hindiIndia ? pair.local : pair.traveler
+            switch partner {
+            case .spanishSpain, .frenchFrance, .germanGermany, .italianItaly, .portugueseBrazil:
+                return true
+            default:
+                break
+            }
+        }
+#endif
+        return false
     }
 
     static func availableLanguages(

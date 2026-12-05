@@ -373,6 +373,105 @@ final class HindiDictationResearchSpikeTests: XCTestCase {
 #endif
     }
 
+    func testCompareHindiDictationPresetsOnRecordedSpeech() async throws {
+#if targetEnvironment(simulator)
+        throw XCTSkip("Hindi accuracy comparisons require a physical iPhone.")
+#else
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SPEECH_HINDI_ACCURACY"] == "1")
+        let locale = try await supportedHindiLocale()
+        try await AppleSpeechRecognitionEngine().installAssets(locale: locale) { _ in }
+        let bundle = Bundle(for: Self.self)
+        let matrix = try XCTUnwrap(bundle.url(forResource: "continuous-speech", withExtension: nil))
+        let borrowed = ["SpokenHindiDestination", "MixedHindiOffice", "MixedHindiLaptop",
+                        "MixedHindiPrinter", "MixedHindiBreakfast"]
+        let fixtures = try (0..<3).map { matrix.appendingPathComponent("hi-IN-\($0).wav") }
+            + borrowed.map { try XCTUnwrap(bundle.url(forResource: $0, withExtension: "wav")) }
+        let presets: [(String, DictationTranscriber.Preset)] = [
+            ("progressiveLong", .progressiveLongDictation), ("long", .longDictation),
+            ("progressiveShort", .progressiveShortDictation), ("short", .shortDictation),
+            ("phrase", .phrase), ("timeIndexedLong", .timeIndexedLongDictation),
+        ]
+        var completed = 0
+        for (name, preset) in presets {
+            for fixture in fixtures {
+                let module = DictationTranscriber(locale: locale, contentHints: preset.contentHints,
+                    transcriptionOptions: preset.transcriptionOptions, reportingOptions: preset.reportingOptions,
+                    attributeOptions: preset.attributeOptions.union([.audioTimeRange, .transcriptionConfidence]))
+                guard await AssetInventory.status(forModules: [module]) == .installed else {
+                    print("HINDI_ACCURACY_UNAVAILABLE", name)
+                    break
+                }
+                let start = ContinuousClock.now
+                let task = Task { @MainActor [self] in try await transcribeFile(fixture, using: module) }
+                do {
+                    let result = try await Self.value(from: task, timeout: .seconds(8))
+                    let row = ["preset": name, "fixture": fixture.deletingPathExtension().lastPathComponent,
+                               "text": result.text, "elapsed": String(describing: start.duration(to: .now))]
+                    let data = try JSONEncoder().encode(row)
+                    print("HINDI_ACCURACY " + String(decoding: data, as: UTF8.self))
+                    if !result.text.isEmpty { completed += 1 }
+                } catch {
+                    print("HINDI_ACCURACY_ERROR", name, fixture.lastPathComponent, error.localizedDescription)
+                }
+            }
+        }
+        XCTAssertGreaterThanOrEqual(completed, fixtures.count * 2, "At least two presets must produce a complete set of Hindi transcripts.")
+
+        let travelWords = ["sister", "सिस्टर", "रेलवे स्टेशन", "ट्रेन", "टिकट", "यूरो",
+                           "कीमत", "दो टिकट", "नौ बजे", "दस बजे", "ग्यारह बजे", "तीस यूरो",
+                           "बीस यूरो", "breakfast", "ब्रेकफास्ट", "meeting", "लैपटॉप", "प्रिंटर"]
+        for (label, words) in [("currentHints", ["sister", "सिस्टर"]), ("travelHints", travelWords)] {
+            for fixture in fixtures {
+                let context = AnalysisContext()
+                context.contextualStrings[.general] = words
+                let module = Self.makeHindiLiveModule(locale: locale)
+                let task = Task { @MainActor [self] in
+                    try await transcribeFile(fixture, using: module, context: context)
+                }
+                let result = try await Self.value(from: task, timeout: .seconds(8))
+                let row = ["preset": label, "fixture": fixture.deletingPathExtension().lastPathComponent,
+                           "text": result.text]
+                print("HINDI_ACCURACY " + String(decoding: try JSONEncoder().encode(row), as: UTF8.self))
+            }
+        }
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        for rate in [Float(0.75), 0.90, 1.10] {
+            for fixture in fixtures {
+                let slowed = scratch.appendingPathComponent("rate-\(rate)-\(fixture.deletingPathExtension().lastPathComponent).caf")
+                try Self.renderAtRate(rate, input: fixture, output: slowed)
+                let module = Self.makeHindiLiveModule(locale: locale)
+                let task = Task { @MainActor [self] in try await transcribeFile(slowed, using: module) }
+                let result = try await Self.value(from: task, timeout: .seconds(8))
+                let row = ["preset": "rate-\(rate)", "fixture": fixture.deletingPathExtension().lastPathComponent,
+                           "text": result.text]
+                print("HINDI_ACCURACY " + String(decoding: try JSONEncoder().encode(row), as: UTF8.self))
+            }
+        }
+        let contentHints: [(String, DictationTranscriber.ContentHint)] = [
+            ("farField", .farField), ("atypicalSpeech", .atypicalSpeech), ("shortForm", .shortForm)
+        ]
+        let live = DictationTranscriber.Preset.progressiveLongDictation
+        for (label, hint) in contentHints {
+            for fixture in fixtures {
+                let module = DictationTranscriber(locale: locale, contentHints: live.contentHints.union([hint]),
+                    transcriptionOptions: live.transcriptionOptions, reportingOptions: live.reportingOptions,
+                    attributeOptions: live.attributeOptions.union([.audioTimeRange, .transcriptionConfidence]))
+                guard await AssetInventory.status(forModules: [module]) == .installed else {
+                    print("HINDI_ACCURACY_UNAVAILABLE", label)
+                    break
+                }
+                let task = Task { @MainActor [self] in try await transcribeFile(fixture, using: module) }
+                let result = try await Self.value(from: task, timeout: .seconds(8))
+                let row = ["preset": label, "fixture": fixture.deletingPathExtension().lastPathComponent,
+                           "text": result.text]
+                print("HINDI_ACCURACY " + String(decoding: try JSONEncoder().encode(row), as: UTF8.self))
+            }
+        }
+#endif
+    }
+
     func testTranscribePinnedHindiFixtureWhileOffline() async throws {
 #if targetEnvironment(simulator)
         throw XCTSkip("Hindi dictation inference must be tested on a physical iPhone.")
@@ -467,7 +566,8 @@ final class HindiDictationResearchSpikeTests: XCTestCase {
 
     private func transcribeFile(
         _ url: URL,
-        using module: DictationTranscriber
+        using module: DictationTranscriber,
+        context: AnalysisContext? = nil
     ) async throws -> FileTranscriptionResult {
         guard let analyzerFormat = await SpeechAnalyzer.bestAvailableAudioFormat(
             compatibleWith: [module]
@@ -476,6 +576,7 @@ final class HindiDictationResearchSpikeTests: XCTestCase {
         }
 
         let analyzer = SpeechAnalyzer(modules: [module])
+        if let context { try await analyzer.setContext(context) }
         try await analyzer.prepareToAnalyze(in: analyzerFormat)
         let converter = SpeechAnalyzerInputConverter(analyzerFormat: analyzerFormat)
         let (stream, continuation) = AsyncStream.makeStream(
@@ -546,6 +647,34 @@ final class HindiDictationResearchSpikeTests: XCTestCase {
             Task {
                 await analyzer.cancelAndFinishNow()
             }
+        }
+    }
+
+    private static func renderAtRate(_ rate: Float, input: URL, output: URL) throws {
+        let file = try AVAudioFile(forReading: input)
+        let format = file.processingFormat
+        let player = AVAudioPlayerNode()
+        let pitch = AVAudioUnitTimePitch()
+        pitch.rate = rate
+        let engine = AVAudioEngine()
+        engine.attach(player)
+        engine.attach(pitch)
+        engine.connect(player, to: pitch, format: format)
+        engine.connect(pitch, to: engine.mainMixerNode, format: format)
+        try engine.enableManualRenderingMode(.offline, format: format, maximumFrameCount: 4096)
+        let pcm = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 4096))
+        let destination = try AVAudioFile(forWriting: output, settings: format.settings)
+        player.scheduleFile(file, at: nil)
+        try engine.start()
+        defer { engine.stop() }
+        player.play()
+        let frames = Int64((Double(file.length) / Double(rate)).rounded(.up)) + 4096
+        while engine.manualRenderingSampleTime < frames {
+            let count = AVAudioFrameCount(min(frames - engine.manualRenderingSampleTime, 4096))
+            guard try engine.renderOffline(count, to: pcm) == .success, pcm.frameLength > 0 else {
+                throw PipelineError.server("Could not render the speech fixture at a different rate.")
+            }
+            try destination.write(from: pcm)
         }
     }
 

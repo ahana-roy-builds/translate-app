@@ -14,7 +14,7 @@ final class ModelsCompatibilityTests: XCTestCase {
             "japaneseJapan",
             "koreanSouthKorea"
         ]
-#if DEBUG || PRIVATE_BETA
+#if DEBUG || PRIVATE_BETA || SPEAK_DUET_HINDI_BETA
         expectedRawValues.append("hindiIndia")
 #endif
         XCTAssertEqual(

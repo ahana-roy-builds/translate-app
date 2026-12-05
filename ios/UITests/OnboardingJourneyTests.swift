@@ -1,7 +1,29 @@
+import CoreImage
 import XCTest
 
 @MainActor
 final class OnboardingJourneyTests: XCTestCase {
+    func testShareAppShowsQRCodeAndShareLinkFromConversationMenu() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["SpeakDuet.UITests"]
+        app.launch()
+        for id in ["onboarding.continue", "onboarding.language.en-US", "onboarding.continue",
+                   "onboarding.language.es-ES", "onboarding.continue", "tour.next", "tour.skip"] {
+            tap(id, in: app)
+        }
+        tap("talk.more", in: app)
+        tap("Share Speak Duet", in: app)
+        let qrCode = app.images["shareApp.qrCode"]
+        XCTAssertTrue(qrCode.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["shareApp.link"].exists)
+
+        let screenshot = try XCTUnwrap(qrCode.screenshot().image.cgImage)
+        let detector = try XCTUnwrap(CIDetector(ofType: CIDetectorTypeQRCode, context: nil,
+                                               options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]))
+        let result = detector.features(in: CIImage(cgImage: screenshot)).compactMap { $0 as? CIQRCodeFeature }
+        XCTAssertEqual(result.first?.messageString, "https://apps.apple.com/app/id6831840361")
+    }
+
     func testSubscriberCanChooseLanguagesAndVisitAccount() {
         let app = XCUIApplication()
         app.launchArguments = ["SpeakDuet.UITests", "SpeakDuet.UITests.subscribed", "SpeakDuet.UITests.needsDownload"]
@@ -104,26 +126,28 @@ final class OnboardingJourneyTests: XCTestCase {
         XCTAssertTrue(top.waitForExistence(timeout: 5))
 
         app.terminate()
-        app.launchArguments = ["SpeakDuet.UITests", "SpeakDuet.UITests.returning"]
+        app.launchArguments = ["SpeakDuet.UITests", "SpeakDuet.UITests.returning", "SpeakDuet.UITests.previewUsed"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Choose your plan"].waitForExistence(timeout: 12))
-        tap("Done", in: app)
+        XCTAssertTrue(history.waitForExistence(timeout: 12))
+        XCTAssertFalse(app.staticTexts["Speak Duet Pro"].exists)
         history.tap()
         XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
         split.tap()
         tap("talk.primary-microphone", in: app)
-        XCTAssertTrue(app.staticTexts["Choose your plan"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Speak Duet Pro"].waitForExistence(timeout: 10))
     }
 
-    func testNewUserSeesPaywallBeforeLanguageSetup() {
+    func testNewUserCanReachConversationBeforePaywall() {
         let app = XCUIApplication()
-        app.launchArguments = ["SpeakDuet.UITests"]
+        app.launchArguments = ["SpeakDuet.UITests", "SpeakDuet.UITests.silentSession"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Choose your plan"].waitForExistence(timeout: 12))
-        XCTAssertTrue(app.buttons["paywall.restore"].exists)
-        XCTAssertFalse(app.buttons["onboarding.continue"].exists)
-        XCTAssertFalse(app.buttons["talk.primary-microphone"].exists)
-        XCTAssertFalse(app.buttons["Done"].exists)
+        for id in ["onboarding.continue", "onboarding.language.en-US", "onboarding.continue",
+                   "onboarding.language.es-ES", "onboarding.continue", "tour.next", "tour.next"] {
+            tap(id, in: app)
+        }
+        tap("tour.microphone", in: app)
+        XCTAssertTrue(app.buttons["talk.end"].waitForExistence(timeout: 12))
+        XCTAssertFalse(app.staticTexts["Speak Duet Pro"].exists)
     }
 
     func testTourMicStartsFocusedConversationAndEndRestoresBothLayouts() throws {
@@ -162,6 +186,16 @@ final class OnboardingJourneyTests: XCTestCase {
             XCTAssertFalse(app.tabBars.buttons["History"].isHittable)
             XCTAssertFalse(app.buttons["talk.traveler-language"].exists)
             attach(app, named: "Focused \(tab)")
+#if targetEnvironment(simulator)
+            let sessionStatus = app.staticTexts["talk.session-status"]
+            let listeningMicY = mic.frame.midY
+            XCTAssertTrue(sessionStatus.wait(for: \.label, toEqual: "Tap to pause", timeout: 8))
+            XCTAssertEqual(mic.frame.midY, listeningMicY, accuracy: 1)
+            XCTAssertTrue(sessionStatus.wait(for: \.label, toEqual: "Listening", timeout: 4))
+            if tab == "Face to Face" {
+                XCTAssertTrue(sessionStatus.wait(for: \.label, toEqual: "Tap to pause", timeout: 10))
+            }
+#endif
             mic.tap()
             XCTAssertTrue(mic.wait(for: \.label, toEqual: "Resume listening", timeout: 5))
             if tab == "Face to Face" {

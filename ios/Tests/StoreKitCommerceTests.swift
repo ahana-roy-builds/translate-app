@@ -67,6 +67,8 @@ final class StoreKitCommerceTests: XCTestCase {
         let annual = try XCTUnwrap(subscription.products.first { $0.id == "speakduet.annual" })
         XCTAssertEqual(product.price, Decimal(string: "8.99"))
         XCTAssertEqual(annual.price, Decimal(string: "59.99"))
+        let savings = try XCTUnwrap(SpeakDuetPlanPicker.annualSavings(annual: annual, monthly: product))
+        XCTAssertEqual(savings.formatted(.percent.precision(.fractionLength(0)).locale(Locale(identifier: "en_US"))), "44%")
         XCTAssertEqual(product.subscription?.subscriptionPeriod.unit, .month)
         XCTAssertEqual(annual.subscription?.subscriptionPeriod.unit, .year)
         XCTAssertEqual(product.subscription?.subscriptionGroupID, annual.subscription?.subscriptionGroupID)

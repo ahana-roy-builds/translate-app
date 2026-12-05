@@ -20,6 +20,39 @@ final class TranslationAccessTests: XCTestCase {
         }
     }
 
+    func testConversationPreviewIsConsumedAcrossLaunchesOnlyWhenRecorded() throws {
+        let suite = "SpeakDuet.PreviewTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let subscription = Entitlements()
+        let access = TranslationAccessManager(subscription: subscription, isRequired: true,
+                                              runsTimer: false, previewDefaults: defaults)
+        XCTAssertTrue(access.beginConversationPreview())
+        XCTAssertTrue(access.beginConversationPreview())
+        access.recordConversationPreviewUse()
+
+        let reopened = TranslationAccessManager(subscription: subscription, isRequired: true,
+                                                runsTimer: false, previewDefaults: defaults)
+        XCTAssertFalse(reopened.beginConversationPreview())
+        XCTAssertThrowsError(try reopened.authorizeTranslation())
+        XCTAssertTrue(reopened.requestsPaywall)
+    }
+
+    func testPaywallResumesPendingActionOnceOnlyAfterAccessIsVerified() {
+        let subscription = Entitlements()
+        let access = TranslationAccessManager(subscription: subscription, isRequired: true, runsTimer: false)
+        var resumes = 0
+        access.resumeAfterPurchase { resumes += 1 }
+        access.paywallDidDismiss()
+        XCTAssertEqual(resumes, 0)
+
+        access.resumeAfterPurchase { resumes += 1 }
+        subscription.subject.send(ProEntitlement(state: .active, expirationDate: .distantFuture))
+        access.paywallDidDismiss()
+        access.paywallDidDismiss()
+        XCTAssertEqual(resumes, 1)
+    }
+
     func testTrialRenewalGraceExpiryAndRevocationFollowStoreKit() {
         let subscription = Entitlements()
         var now = Date()

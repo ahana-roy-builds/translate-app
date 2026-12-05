@@ -134,8 +134,16 @@ final class ConversationOrchestrator: ObservableObject {
 
     private func startPreparingTurn(speaker: SpeakerSide) {
         let operation = beginOperation()
+        let requestedPair = pair
+        do { try access?.authorizeTranslation() } catch {
+            access?.resumeAfterPurchase { [weak self] in
+                guard let self, self.operationID == operation, self.pair == requestedPair else { return }
+                self.microphoneTapped(for: speaker)
+            }
+            fail(error, speaker: speaker, operation: operation)
+            return
+        }
         do {
-            try access?.authorizeTranslation()
             guard turns.count < ConversationContentPolicy.maximumTurns else {
                 throw PipelineError.server("This conversation reached 500 turns. Start a new conversation to continue.")
             }
@@ -357,8 +365,16 @@ final class ConversationOrchestrator: ObservableObject {
         // that is already recording, translating, or awaiting confirmation.
         guard state.acceptsMicrophoneTap else { return }
         let operation = beginOperation()
+        let requestedPair = pair
+        do { try access?.authorizeTranslation() } catch {
+            access?.resumeAfterPurchase { [weak self] in
+                guard let self, self.operationID == operation, self.pair == requestedPair else { return }
+                self.submitTyped(text, speaker: speaker)
+            }
+            fail(error, speaker: speaker, operation: operation)
+            return
+        }
         do {
-            try access?.authorizeTranslation()
             guard turns.count < ConversationContentPolicy.maximumTurns else {
                 throw PipelineError.server("This conversation reached 500 turns. Start a new conversation to continue.")
             }

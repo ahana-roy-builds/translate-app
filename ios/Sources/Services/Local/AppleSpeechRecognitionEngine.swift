@@ -196,6 +196,10 @@ final class AppleSpeechRecognitionEngine: SpeechRecognitionEngine, SpeechAssetMa
             }
 
             let analyzer = SpeechAnalyzer(modules: [analyzerModule])
+            if AppleSpeechModulePlan.usesDictation(for: locale) {
+                await AppleSpeechModulePlan.applyHindiVocabulary(to: analyzer)
+                try requireCurrent(generation)
+            }
             let converter = SpeechAnalyzerInputConverter(analyzerFormat: audioFormat)
             let (stream, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self)
             self.transcriptionModule = transcriptionModule

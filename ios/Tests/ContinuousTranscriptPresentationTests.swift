@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SwiftUI
 import UIKit
@@ -114,6 +115,54 @@ final class ContinuousTranscriptPresentationTests: XCTestCase {
         let settings = try JSONDecoder().decode(AppSettings.self, from: data)
         XCTAssertEqual(settings.layout, .faceToFace)
         XCTAssertTrue(settings.saveHistoryOnDevice)
+    }
+
+    @MainActor
+    func testFaceToFacePanelsFollowWhenBottomSpeakerTranslationReplacesDraft() async throws {
+        try await assertTranscriptFollowsLongTranslation(faceToFace: true)
+    }
+
+    @MainActor
+    func testSideBySideFollowsWhenLongTranslationReplacesDraft() async throws {
+        try await assertTranscriptFollowsLongTranslation(faceToFace: false)
+    }
+
+    @MainActor
+    private func assertTranscriptFollowsLongTranslation(faceToFace: Bool) async throws {
+        let transcript = TranscriptScrollFixture()
+        transcript.turns = (0..<16).map {
+            turn(sequence: $0, sourceText: "Previous turn \($0)", translatedText: "Traducción anterior \($0)")
+        }
+        transcript.pending = [16: ContinuousDraft(language: .englishUS, text: "Short original",
+                                                  confidence: 0.9, score: 0.9)]
+        let controller = UIHostingController(rootView: TranscriptScrollFixtureView(transcript: transcript, faceToFace: faceToFace))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 570)
+        window.rootViewController = controller
+        window.isHidden = false
+        defer { window.isHidden = true }
+
+        func scrollViews(in view: UIView) -> [UIScrollView] {
+            if let scrollView = view as? UIScrollView { return [scrollView] }
+            return view.subviews.flatMap(scrollViews(in:))
+        }
+
+        try await Task.sleep(for: .milliseconds(250))
+        let panels = scrollViews(in: controller.view).filter { $0.contentSize.height > $0.bounds.height }
+        XCTAssertEqual(panels.count, faceToFace ? 2 : 1)
+        let previousContentHeights = panels.map { $0.contentSize.height }
+
+        transcript.turns.append(turn(sequence: 16, sourceText: "Short original",
+                                     translatedText: String(repeating: "Esta es una traducción que ocupa varias líneas. ", count: 8)))
+        transcript.pending = [:]
+        try await Task.sleep(for: .milliseconds(350))
+
+        XCTAssertTrue(zip(panels, previousContentHeights).contains { $0.contentSize.height > $1 + 80 })
+        for panel in panels {
+            let bottomOffset = panel.contentSize.height - panel.bounds.height + panel.adjustedContentInset.bottom
+            XCTAssertEqual(panel.contentOffset.y, bottomOffset, accuracy: 4)
+        }
     }
 
     @MainActor
@@ -262,5 +311,37 @@ final class ContinuousTranscriptPresentationTests: XCTestCase {
             route: .local,
             recognitionConfidence: 0.95
         )
+    }
+}
+
+
+@MainActor
+private final class TranscriptScrollFixture: ObservableObject {
+    @Published var turns: [ConversationTurn] = []
+    @Published var pending: [Int: ContinuousDraft] = [:]
+}
+
+private struct TranscriptScrollFixtureView: View {
+    @ObservedObject var transcript: TranscriptScrollFixture
+    let faceToFace: Bool
+
+    var body: some View {
+        if faceToFace {
+            VStack(spacing: 0) {
+                panel(.local).rotationEffect(.degrees(180))
+                panel(.traveler)
+            }
+        } else {
+            ContinuousTranscriptView(turns: transcript.turns, draft: transcript.pending[16], pair: LanguagePair(),
+                                     allowsLanguageCorrection: false, reviewedPlaybackTurnID: nil,
+                                     canReplayTranslation: { _ in true }, onSwapLanguage: { _ in },
+                                     onReplayTranslation: { _ in })
+        }
+    }
+
+    private func panel(_ side: SpeakerSide) -> some View {
+        TalkParticipantPanel(side: side, language: LanguagePair().source(for: side), turns: transcript.turns,
+                             pending: transcript.pending, live: nil, allowsCorrection: false, playbackID: nil,
+                             canReplay: { _ in true }, correct: { _ in }, replay: { _ in })
     }
 }

@@ -27,12 +27,24 @@ enum TranslationAccessState: Equatable {
 @MainActor
 protocol TranslationAuthorizing: AnyObject {
     func authorizeTranslation() throws
+    func beginConversationPreview() -> Bool
+    func recordConversationPreviewUse()
+    func resumeAfterPurchase(_ action: @escaping () -> Void)
+}
+
+extension TranslationAuthorizing {
+    func beginConversationPreview() -> Bool { false }
+    func recordConversationPreviewUse() {}
+    func resumeAfterPurchase(_ action: @escaping () -> Void) {}
 }
 
 @MainActor
 final class TranslationAccessManager: ObservableObject, TranslationAuthorizing {
     @Published private(set) var state: TranslationAccessState = .subscriptionRequired
     @Published var requestsPaywall = false
+    private let previewDefaults: UserDefaults?
+    private let previewKey = "SpeakDuet.ConversationPreviewUsed"
+    private var pendingAction: (() -> Void)?
     private let now: () -> Date
     private let isRequired: Bool
     private var entitlement = ProEntitlement()
@@ -44,8 +56,10 @@ final class TranslationAccessManager: ObservableObject, TranslationAuthorizing {
         subscription: any SubscriptionEntitlementObserving,
         isRequired: Bool,
         now: @escaping () -> Date = Date.init,
-        runsTimer: Bool = true
+        runsTimer: Bool = true,
+        previewDefaults: UserDefaults? = nil
     ) {
+        self.previewDefaults = previewDefaults
         self.now = now
         self.isRequired = isRequired
         subscriptionObservation = subscription.entitlementUpdates.sink { [weak self] value in
@@ -78,6 +92,26 @@ final class TranslationAccessManager: ObservableObject, TranslationAuthorizing {
             return
         }
         state = clockMovedBack ? .clockChanged : .subscriptionRequired
+    }
+
+    func beginConversationPreview() -> Bool {
+        refresh()
+        return state == .subscriptionRequired && previewDefaults?.bool(forKey: previewKey) == false
+    }
+
+    func recordConversationPreviewUse() {
+        previewDefaults?.set(true, forKey: previewKey)
+    }
+
+    func resumeAfterPurchase(_ action: @escaping () -> Void) {
+        pendingAction = action
+    }
+
+    func paywallDidDismiss() {
+        let action = pendingAction
+        pendingAction = nil
+        refresh()
+        if state.allowsTranslation { action?() }
     }
 
     func authorizeTranslation() throws {

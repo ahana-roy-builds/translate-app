@@ -156,6 +156,7 @@ struct ContinuousConversationView: View {
     @State private var showVoiceDetails = false
     @State private var showSafetyInformation = false
     @State private var recheckBeforeStarting = false
+    @State private var showsPauseHint = false
     @AccessibilityFocusState private var statusFocused: Bool
 
     var body: some View {
@@ -245,6 +246,21 @@ struct ContinuousConversationView: View {
             syncSpokenTranslationPreference()
             guard scenePhase == .active else { return }
             await languagePacks.checkIfNeeded(settings.value.pair)
+        }
+        .task(id: canCyclePauseHint) {
+            showsPauseHint = false
+            guard canCyclePauseHint else { return }
+            do {
+                try await Task.sleep(for: .seconds(5))
+                while !Task.isCancelled {
+                    showsPauseHint = true
+                    try await Task.sleep(for: .seconds(2))
+                    showsPauseHint = false
+                    try await Task.sleep(for: .seconds(8))
+                }
+            } catch {
+                // A visibility or listening-state change restarts the cycle.
+            }
         }
         .task(id: recheckBeforeStarting) {
             guard recheckBeforeStarting else { return }
@@ -339,11 +355,9 @@ struct ContinuousConversationView: View {
 
     private var relayStatusView: some View {
         VStack(spacing: 4) {
-            Text(installingPair ? languagePacks.preparationLabel : relayStatus)
+            sessionStatus(installingPair ? languagePacks.preparationLabel : relayStatus)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(TranslatorTheme.ink)
-                .accessibilityFocused($statusFocused)
-                .accessibilityIdentifier("talk.session-status")
             if installingPair {
                 downloadProgress
             } else if needsLanguageSetup {
@@ -362,6 +376,28 @@ struct ContinuousConversationView: View {
         .padding(.horizontal, 16)
         .padding(.top, 4)
         .padding(.bottom, 5)
+    }
+
+    private var isListeningForPauseHint: Bool {
+        coordinator.state == .listening && !coordinator.isReviewedPlaybackActive && !installingPair
+    }
+
+    private var canCyclePauseHint: Bool {
+        isVisible && scenePhase == .active && isListeningForPauseHint && !coordinator.hasActiveSpeech
+    }
+
+    private func sessionStatus(_ status: String) -> some View {
+        let hintVisible = canCyclePauseHint && showsPauseHint
+        return ZStack {
+            if isListeningForPauseHint {
+                Text("Tap to pause").hidden().accessibilityHidden(true)
+            }
+            Text(hintVisible ? "Tap to pause" : isListeningForPauseHint ? "Listening" : status)
+                .contentTransition(.opacity)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: hintVisible)
+                .accessibilityFocused($statusFocused)
+                .accessibilityIdentifier("talk.session-status")
+        }
     }
 
     private var relayStatus: String {
@@ -627,15 +663,13 @@ struct ContinuousConversationView: View {
                     .padding(.horizontal)
             }
 
-            Text(coordinator.statusText)
+            primaryMicrophoneButton(diameter: 76)
+                .frame(height: 78)
+
+            sessionStatus(coordinator.statusText)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-                .accessibilityFocused($statusFocused)
-                .accessibilityIdentifier("talk.session-status")
-
-            primaryMicrophoneButton(diameter: 76)
-                .frame(height: 78)
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 20)
@@ -721,6 +755,7 @@ struct ContinuousConversationView: View {
                     Label("Privacy & Safety", systemImage: "hand.raised")
                 }
             }
+            ShareSpeakDuetMenuItem()
             NavigationLink(value: TalkDestination.settings) {
                 Label("Settings", systemImage: "gearshape")
             }
@@ -1177,7 +1212,7 @@ struct ContinuousConversationView: View {
 
 }
 
-private struct ContinuousTranscriptView: View {
+struct ContinuousTranscriptView: View {
     let turns: [ConversationTurn]
     let draft: ContinuousDraft?
     let pair: LanguagePair
@@ -1187,77 +1222,40 @@ private struct ContinuousTranscriptView: View {
     let onSwapLanguage: (UUID) -> Void
     let onReplayTranslation: (UUID) -> Void
 
-    @State private var isNearBottom = true
-    private let bottomID = "continuous-transcript-bottom"
-
     var body: some View {
         let newestTurnID = ContinuousTranscriptPresentation.newestTurnID(in: turns)
 
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(turns) { turn in
-                        ContinuousTurnRow(
-                            turn: turn,
-                            isNewest: newestTurnID == turn.id,
-                            allowsLanguageCorrection: allowsLanguageCorrection,
-                            isReviewedPlaybackActive: reviewedPlaybackTurnID == turn.id,
-                            canReplayTranslation: canReplayTranslation(turn),
-                            onSwapLanguage: {
-                                onSwapLanguage(turn.id)
-                            },
-                            onReplayTranslation: {
-                                onReplayTranslation(turn.id)
-                            }
-                        )
-                    }
-
-                    if let draft, !draft.text.isEmpty {
-                        ContinuousDraftRow(draft: draft, pair: pair)
-                    }
-
-                    Color.clear
-                        .frame(height: 1)
-                        .id(bottomID)
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(turns) { turn in
+                    ContinuousTurnRow(
+                        turn: turn,
+                        isNewest: newestTurnID == turn.id,
+                        allowsLanguageCorrection: allowsLanguageCorrection,
+                        isReviewedPlaybackActive: reviewedPlaybackTurnID == turn.id,
+                        canReplayTranslation: canReplayTranslation(turn),
+                        onSwapLanguage: {
+                            onSwapLanguage(turn.id)
+                        },
+                        onReplayTranslation: {
+                            onReplayTranslation(turn.id)
+                        }
+                    )
                 }
-                .padding(.horizontal, 16)
-            }
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentOffset.y + geometry.containerSize.height
-                    >= geometry.contentSize.height - 72
-            } action: { _, newValue in
-                isNearBottom = newValue
-            }
-            .onChange(of: turns.count) { _, _ in
-                guard isNearBottom else { return }
-                scrollToBottom(proxy)
-            }
-            .onChange(of: draft?.text) { _, _ in
-                guard isNearBottom else { return }
-                scrollToBottom(proxy)
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if !isNearBottom {
-                    Button {
-                        scrollToBottom(proxy)
-                    } label: {
-                        Image(systemName: "arrow.down")
-                            .font(.body.weight(.semibold))
-                            .frame(width: 44, height: 44)
-                            .background(.regularMaterial, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .padding(12)
-                    .accessibilityLabel("Jump to latest translation")
+
+                if let draft, !draft.text.isEmpty {
+                    ContinuousDraftRow(draft: draft, pair: pair)
                 }
             }
+            .padding(.horizontal, 16)
         }
-    }
-
-    private func scrollToBottom(_ proxy: ScrollViewProxy) {
-        withAnimation(.easeOut(duration: 0.2)) {
-            proxy.scrollTo(bottomID, anchor: .bottom)
-        }
+        .modifier(TranscriptAutoScroll(jumpLabel: "Jump to latest translation") {
+            Image(systemName: "arrow.down")
+                .font(.body.weight(.semibold))
+                .frame(width: 44, height: 44)
+                .background(.regularMaterial, in: Circle())
+                .padding(12)
+        })
     }
 }
 

@@ -14,7 +14,7 @@ enum AppLanguage: String, CaseIterable, Codable, Identifiable, Hashable, Sendabl
     var id: String { rawValue }
 
     static let conversationLanguages: [AppLanguage] = {
-#if DEBUG || PRIVATE_BETA
+#if DEBUG || PRIVATE_BETA || SPEAK_DUET_HINDI_BETA
         catalog(includingExperimentalHindi: true)
 #else
         catalog(includingExperimentalHindi: false)
@@ -97,6 +97,7 @@ struct LanguagePair: Codable, Equatable, Hashable, Identifiable, Sendable {
     var local: AppLanguage = .spanishSpain
 
     var isValid: Bool { traveler != local }
+    var includesHindi: Bool { traveler == .hindiIndia || local == .hindiIndia }
     var isEnglishHindi: Bool {
         (traveler == .englishUS && local == .hindiIndia) || (traveler == .hindiIndia && local == .englishUS)
     }
