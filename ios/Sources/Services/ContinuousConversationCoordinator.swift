@@ -52,7 +52,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
     private let extractor = CriticalEntityExtractor()
 
     private var pair = LanguagePair()
-    private var record: ConversationRecord?
+    @Published private(set) var record: ConversationRecord?
     private var workQueue: [WorkItem] = []
     private var nextSequence = 0
     private var sessionGeneration = UUID()
@@ -114,6 +114,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
         }
     }
 
+    var displayedPair: LanguagePair { record == nil ? settings.value.pair : pair }
     var isRunning: Bool { state.isRunning }
     var isSessionActive: Bool { state.isRunning || reviewedPlaybackTurnID != nil }
     var isCaptureActive: Bool { capture.isActive && !isCapturePaused }
@@ -165,6 +166,56 @@ final class ContinuousConversationCoordinator: ObservableObject {
             "Conversation ended"
         case .failed:
             "Continuous listening stopped"
+        }
+    }
+
+    /// Rebuild the transcript while audio and translation engines stay stopped.
+    func openConversation(_ saved: ConversationRecord) {
+        guard let savedPair = saved.languagePair else { return }
+        stopImmediately(finalState: .idle, clearConversation: true)
+        pair = savedPair
+        record = saved
+        turns = saved.turns
+        nextSequence = (saved.turns.last?.sequence ?? -1) + 1
+        state = .interrupted
+    }
+
+    func switchSeats() {
+        guard var updated = record else { return }
+        let seat = (updated.bottomSeat ?? .traveler).other
+        updated.bottomSeat = seat
+        record = updated
+        if settings.value.saveHistoryOnDevice, !updated.turns.isEmpty {
+            history.updateBottomSeat(seat, for: updated.id)
+        }
+    }
+
+    /// The user-facing End waits for the final utterance before resetting the screen.
+    func endConversation() async {
+        let closingID = record?.id
+        if state.isRunning {
+            endSession()
+            await endingTask?.value
+            guard state == .ended else { return }
+        }
+        if record?.id == closingID { cancelSession() }
+    }
+
+    func authorizeListening() -> Bool {
+        do {
+            try authorizeConversation()
+            guard ContinuousModePolicy.supports(pair) else {
+                errorMessage = LocalConversationLanguagePolicy.unsupportedMessage(for: pair)
+                return false
+            }
+            if nextSequence >= ConversationContentPolicy.maximumTurns {
+                errorMessage = "This conversation is full. End it to start a new one."
+                return false
+            }
+            return true
+        } catch {
+            errorMessage = localizedMessage(for: error)
+            return false
         }
     }
 
@@ -292,13 +343,14 @@ final class ContinuousConversationCoordinator: ObservableObject {
 
     func resumeSession() {
         if state == .interrupted {
+            guard isSceneActive, authorizeListening() else { return }
             restartSession(pair: pair)
             return
         }
         guard isSceneActive, case .paused = state,
               !isEnding,
               reviewedPlaybackTask == nil,
-              resumeTask == nil else { return }
+              resumeTask == nil, authorizeListening() else { return }
 
         isPauseRequested = false
         state = .resuming
@@ -1010,7 +1062,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
             )
         )
         if isConversationPreview { access?.recordConversationPreviewUse() }
-        persistCurrentRecord(updatedAt: Date())
+        persistCurrentRecord(updating: turns[index], correcting: true)
         errorMessage = nil
     }
 
@@ -1040,14 +1092,14 @@ final class ContinuousConversationCoordinator: ObservableObject {
         if isConversationPreview, !turn.translatedText.isEmpty { access?.recordConversationPreviewUse() }
         turns.append(turn)
         turns.sort { $0.sequence < $1.sequence }
-        persistCurrentRecord(updatedAt: Date())
+        persistCurrentRecord(updating: turn)
     }
 
-    private func persistCurrentRecord(updatedAt: Date) {
+    private func persistCurrentRecord(updating turn: ConversationTurn, correcting: Bool = false) {
         record?.turns = turns
-        record?.updatedAt = updatedAt
+        record?.updatedAt = Date()
         guard settings.value.saveHistoryOnDevice, let record else { return }
-        history.saveOnDevice(record, enabled: true)
+        history.saveTurn(turn, in: record, correcting: correcting)
     }
 
     private func scheduleCapturePause(generation: UUID) {

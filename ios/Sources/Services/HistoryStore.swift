@@ -8,6 +8,7 @@ final class HistoryStore: ObservableObject {
     @Published private(set) var hasMore = false
     @Published var errorMessage: String?
 
+    let didDelete = PassthroughSubject<UUID?, Never>()
     private let local: LocalHistoryStore
     private var nextOffset = 0
     private var deletedConversationIDs = Set<UUID>()
@@ -57,6 +58,40 @@ final class HistoryStore: ObservableObject {
         }
     }
 
+    // A live transcript may include turns spoken while on-device history was off.
+    // Merge only the changed turn into the text the user chose to save.
+    func saveTurn(_ turn: ConversationTurn, in record: ConversationRecord, correcting: Bool = false) {
+        do {
+            var savedTurns = try savedRecord(id: record.id)?.turns ?? []
+            if let index = savedTurns.firstIndex(where: { $0.id == turn.id }) {
+                savedTurns[index] = turn
+            } else {
+                guard !correcting else { return }
+                savedTurns.append(turn)
+                savedTurns.sort { $0.sequence < $1.sequence }
+            }
+            var updated = record
+            updated.turns = savedTurns
+            saveOnDevice(updated, enabled: true)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func updateBottomSeat(_ seat: SpeakerSide, for id: UUID) {
+        do {
+            guard var saved = try savedRecord(id: id) else { return }
+            saved.bottomSeat = seat
+            saveOnDevice(saved, enabled: true)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func savedRecord(id: UUID) throws -> ConversationRecord? {
+        try conversations.first(where: { $0.id == id }) ?? local.record(id: id)
+    }
+
     /// SwiftData writes are main-actor synchronous. Keeping this API
     /// synchronous avoids creating an unnecessary reentrancy point halfway
     /// through a turn commit.
@@ -77,9 +112,10 @@ final class HistoryStore: ObservableObject {
     }
 
     func delete(_ conversation: ConversationRecord) async {
-        deletedConversationIDs.insert(conversation.id)
         do {
             try local.delete(id: conversation.id)
+            deletedConversationIDs.insert(conversation.id)
+            didDelete.send(conversation.id)
             await load(enabled: true)
         } catch {
             errorMessage = error.localizedDescription
@@ -87,9 +123,10 @@ final class HistoryStore: ObservableObject {
     }
 
     func deleteAll() async {
-        deleteAllCutoff = Date()
         do {
             try local.deleteAll()
+            deleteAllCutoff = Date()
+            didDelete.send(nil)
             conversations = []
             nextOffset = 0
             hasMore = false
@@ -99,7 +136,7 @@ final class HistoryStore: ObservableObject {
         }
     }
 
-    func exportText(_ conversation: ConversationRecord) -> String {
+    static func exportText(_ conversation: ConversationRecord) -> String {
         conversation.turns.map { turn in
             let label = turn.speaker == .traveler ? "Traveler" : "Local"
             let review = turn.languageReviewStatus == .needsReview ? " [Needs Review]" : ""

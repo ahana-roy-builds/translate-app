@@ -55,7 +55,20 @@ final class AppContainer: ObservableObject {
         onboarding = OnboardingStore(defaults: defaults)
         authentication = AuthenticationManager(isEnabled: capabilities.accountsEnabled)
         let network = NetworkStatus()
+#if DEBUG
+        let history: HistoryStore
+        if ProcessInfo.processInfo.arguments.contains("SpeakDuet.UITests"),
+           let fixture = ProcessInfo.processInfo.environment["SPEAK_DUET_UI_HISTORY"],
+           let record = try? JSONDecoder().decode(ConversationRecord.self, from: Data(fixture.utf8)) {
+            history = HistoryStore(local: LocalHistoryStore(inMemory: true))
+            settings.value.saveHistoryOnDevice = true
+            history.saveOnDevice(record, enabled: true)
+        } else {
+            history = HistoryStore()
+        }
+#else
         let history = HistoryStore()
+#endif
         let speech = AppleSpeechRecognitionEngine()
         let translation = AppleTranslationEngine()
         let synthesis = AppleSpeechSynthesisEngine()

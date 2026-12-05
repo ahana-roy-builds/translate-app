@@ -23,6 +23,27 @@ final class LocalHistoryStoreTests: XCTestCase {
         XCTAssertTrue(try store.load(enabled: true).isEmpty)
     }
 
+    func testContinuingOlderHistoryOnlyWritesTheNewlySavedTurn() throws {
+        let local = LocalHistoryStore(inMemory: true)
+        let store = HistoryStore(local: local)
+        let now = Date()
+        let original = makeRecord(updatedAt: now)
+        try local.save(original, enabled: true)
+        let unsaved = ConversationTurn(id: UUID(), sequence: 1, speaker: .traveler, sourceLocale: "en-US", targetLocale: "es-ES",
+                                       sourceText: "Private", translatedText: "Privado", userEdited: false, createdAt: now,
+                                       entities: [], route: .local, recognitionConfidence: nil)
+        let next = ConversationTurn(id: UUID(), sequence: 2, speaker: .local, sourceLocale: "es-ES", targetLocale: "en-US",
+                                    sourceText: "Adiós", translatedText: "Goodbye", userEdited: false, createdAt: now,
+                                    entities: [], route: .local, recognitionConfidence: nil)
+        var live = original
+        live.turns += [unsaved, next]
+        store.updateBottomSeat(.local, for: original.id)
+        XCTAssertEqual(try local.record(id: original.id)?.turns, original.turns)
+        store.saveTurn(unsaved, in: live, correcting: true)
+        store.saveTurn(next, in: live)
+        XCTAssertEqual(try local.record(id: original.id)?.turns, original.turns + [next])
+    }
+
     func testDisabledConsentWritesNothing() throws {
         let store = LocalHistoryStore(inMemory: true)
         let now = Date()

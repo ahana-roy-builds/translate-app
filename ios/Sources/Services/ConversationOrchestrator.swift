@@ -31,8 +31,7 @@ final class ConversationOrchestrator: ObservableObject {
     private let router: ConversationRouter
     private var currentPipeline: (any ConversationPipeline)?
     private var activeContext: TurnContext?
-    private var record: ConversationRecord?
-    private var locallyPersistedTurns: [ConversationTurn] = []
+    private(set) var record: ConversationRecord?
     private var operationID = UUID()
     private var workTask: Task<Void, Never>?
     private var workGeneration = ConversationWorkGeneration()
@@ -93,17 +92,18 @@ final class ConversationOrchestrator: ObservableObject {
         resourceNotificationTokens.forEach { notificationCenter.removeObserver($0) }
     }
 
-    var pair: LanguagePair { settings.value.pair }
+    var pair: LanguagePair { record?.languagePair ?? settings.value.pair }
+    private var nextSequence: Int { (turns.last?.sequence ?? -1) + 1 }
     var autoSpeakEnabled: Bool { settings.value.autoSpeak }
 
-    func configure() {
+    func configure(continuing saved: ConversationRecord? = nil) {
         cancelAll()
         machine.reset()
         state = machine.state
         let now = Date()
-        record = ConversationRecord(id: UUID(), createdAt: now, updatedAt: now, languageA: pair.traveler.code, languageB: pair.local.code, title: "\(pair.traveler.displayName) – \(pair.local.displayName)", turns: [])
-        turns = []
-        locallyPersistedTurns = []
+        let pair = saved?.languagePair ?? settings.value.pair
+        record = saved ?? ConversationRecord(id: UUID(), createdAt: now, updatedAt: now, languageA: pair.traveler.code, languageB: pair.local.code, title: "\(pair.traveler.displayName) – \(pair.local.displayName)", turns: [])
+        turns = saved?.turns ?? []
         clearEphemeralState()
         if var decision = try? router.decide(
             preference: settings.value.routing,
@@ -144,7 +144,7 @@ final class ConversationOrchestrator: ObservableObject {
             return
         }
         do {
-            guard turns.count < ConversationContentPolicy.maximumTurns else {
+            guard nextSequence < ConversationContentPolicy.maximumTurns else {
                 throw PipelineError.server("This conversation reached 500 turns. Start a new conversation to continue.")
             }
             try transition(.preparing(speaker))
@@ -375,7 +375,7 @@ final class ConversationOrchestrator: ObservableObject {
             return
         }
         do {
-            guard turns.count < ConversationContentPolicy.maximumTurns else {
+            guard nextSequence < ConversationContentPolicy.maximumTurns else {
                 throw PipelineError.server("This conversation reached 500 turns. Start a new conversation to continue.")
             }
             let cleaned = try TurnTextPolicy.validated(text)
@@ -509,7 +509,6 @@ final class ConversationOrchestrator: ObservableObject {
         cancelAll()
         clearEphemeralState()
         turns = []
-        locallyPersistedTurns = []
         record = nil
         machine.reset()
         state = machine.state
@@ -564,7 +563,7 @@ final class ConversationOrchestrator: ObservableObject {
         defer { finishCommitIfCurrent(commit) }
         do {
             try validate(operation)
-            guard turns.count < ConversationContentPolicy.maximumTurns else {
+            guard nextSequence < ConversationContentPolicy.maximumTurns else {
                 throw PipelineError.server("This conversation reached 500 turns. Start a new conversation to continue.")
             }
             let result = try boundedResult(result)
@@ -574,7 +573,7 @@ final class ConversationOrchestrator: ObservableObject {
             }
             let now = Date()
             let turn = ConversationTurn(
-                id: UUID(), sequence: turns.count, speaker: context.speaker,
+                id: UUID(), sequence: nextSequence, speaker: context.speaker,
                 sourceLocale: context.pair.source(for: context.speaker).code,
                 targetLocale: context.pair.target(for: context.speaker).code,
                 sourceText: result.sourceText, translatedText: result.translatedText,
@@ -586,15 +585,8 @@ final class ConversationOrchestrator: ObservableObject {
             record?.turns = turns
             record?.updatedAt = now
 
-            var localRecordToSave: ConversationRecord?
-            if context.saveOnDevice, settings.value.saveHistoryOnDevice, let base = record {
-                locallyPersistedTurns.append(turn)
-                var localRecord = base
-                localRecord.turns = locallyPersistedTurns
-                localRecordToSave = localRecord
-            }
-            if let localRecordToSave {
-                history.saveOnDevice(localRecordToSave, enabled: true)
+            if context.saveOnDevice, settings.value.saveHistoryOnDevice, let record {
+                history.saveTurn(turn, in: record)
                 // Publishing the refreshed history can synchronously invoke UI
                 // observers. Revalidate ownership before any later mutation.
                 try validate(operation)

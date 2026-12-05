@@ -201,10 +201,11 @@ final class OnboardingJourneyTests: XCTestCase {
             if tab == "Face to Face" {
                 XCTAssertEqual(mic.frame.midY, readyMicY, accuracy: 1, "Pausing moved the Face to Face mic")
             }
-            XCTAssertFalse(app.tabBars.buttons["History"].isHittable)
+            XCTAssertTrue(app.tabBars.buttons["History"].isHittable)
             tap("talk.end", in: app)
-            XCTAssertTrue(app.tabBars.buttons["History"].waitForExistence(timeout: 5))
-            XCTAssertTrue(app.buttons["talk.traveler-language"].isHittable)
+            XCTAssertTrue(mic.wait(for: \.label, toEqual: "Start continuous conversation", timeout: 10))
+            XCTAssertTrue(app.tabBars.buttons["History"].isHittable)
+            XCTAssertTrue(app.buttons["talk.traveler-language"].wait(for: \.isHittable, toEqual: true, timeout: 5))
             if tab == "Face to Face" {
                 XCTAssertEqual(mic.frame.midY, readyMicY, accuracy: 1, "Ending moved the Face to Face mic")
                 FaceToFaceFrames(app).assertBalanced()
@@ -228,6 +229,66 @@ final class OnboardingJourneyTests: XCTestCase {
                 XCUIDevice.shared.orientation = .portrait
             }
         }
+    }
+
+    func testOpenSavedConversationInEachLayoutAndEndWithOriginalDefaults() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["SpeakDuet.UITests", "SpeakDuet.UITests.subscribed", "SpeakDuet.UITests.silentSession"]
+        let id = UUID().uuidString
+        app.launchEnvironment["SPEAK_DUET_UI_HISTORY"] = """
+        {"id":"\(id)","createdAt":700000000,"updatedAt":700000000,"title":"Station visit","languageA":"en-US",
+         "languageB":"fr-FR","turns":[{"id":"\(UUID().uuidString)","sequence":3,"speaker":"local",
+         "sourceLocale":"fr-FR","targetLocale":"en-US","sourceText":"Bonjour","translatedText":"Hello",
+         "userEdited":true,"createdAt":700000000,"entities":[]}]}
+        """
+        app.launch()
+        for id in ["onboarding.continue", "onboarding.language.en-US", "onboarding.continue",
+                   "onboarding.language.es-ES", "onboarding.continue", "tour.skip"] {
+            tap(id, in: app)
+        }
+        let mic = app.buttons["talk.primary-microphone"]
+        for layout in ["Face to Face", "Side by Side"] {
+            if layout == "Side by Side" { app.tabBars.buttons[layout].tap() }
+            app.tabBars.buttons["History"].tap()
+            tap("history.row.\(id)", in: app)
+            XCTAssertTrue(mic.wait(for: \.label, toEqual: "Resume listening", timeout: 8))
+            XCTAssertTrue(app.tabBars.buttons[layout].isSelected)
+            XCTAssertEqual(app.buttons["talk.partner-language"].label, "Second language, French")
+            for phrase in ["Bonjour", "Hello"] {
+                XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", phrase)).firstMatch.exists)
+            }
+            tap("talk.primary-microphone", in: app)
+            XCTAssertTrue(mic.wait(for: \.label, toEqual: "Pause listening", timeout: 10))
+            tap("talk.end", in: app)
+            XCTAssertTrue(mic.wait(for: \.label, toEqual: "Start continuous conversation", timeout: 8))
+            XCTAssertEqual(app.buttons["talk.partner-language"].label, "Second language, Spanish")
+            XCTAssertFalse(app.buttons["talk.end"].exists)
+        }
+
+        app.terminate()
+        app.launchArguments += ["SpeakDuet.UITests.returning", "SpeakDuet.UITests.missingFrenchTranslation"]
+        app.launch()
+        tap("History", in: app)
+        tap("history.row.\(id)", in: app)
+        XCTAssertTrue(mic.wait(for: \.label, toEqual: "Resume listening", timeout: 5))
+        XCTAssertFalse(app.buttons["talk.confirm-download"].exists)
+        mic.tap()
+        XCTAssertTrue(app.buttons["talk.confirm-download"].waitForExistence(timeout: 5))
+        tap("Not now", in: app)
+        XCTAssertEqual(mic.label, "Resume listening")
+
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "SpeakDuet.UITests.subscribed" }
+        app.launchArguments.append("SpeakDuet.UITests.previewUsed")
+        app.launch()
+        tap("History", in: app)
+        tap("history.row.\(id)", in: app)
+        XCTAssertTrue(mic.wait(for: \.label, toEqual: "Resume listening", timeout: 5))
+        mic.tap()
+        XCTAssertTrue(app.staticTexts["Speak Duet Pro"].waitForExistence(timeout: 5))
+        tap("Done", in: app)
+        XCTAssertEqual(mic.label, "Resume listening")
     }
 
     func testRelayControlsDuringLiveConversation() throws {
@@ -258,7 +319,7 @@ final class OnboardingJourneyTests: XCTestCase {
         XCTAssertTrue(app.buttons["talk.end"].isHittable)
         mic.tap()
         XCTAssertTrue(mic.wait(for: \.label, toEqual: "Resume listening", timeout: 10))
-        XCTAssertFalse(app.tabBars.buttons["History"].exists)
+        XCTAssertTrue(app.tabBars.buttons["History"].isHittable)
         mic.tap()
         XCTAssertTrue(mic.wait(for: \.label, toEqual: "Pause listening", timeout: 15))
         let status = app.staticTexts["talk.session-status"]

@@ -1844,6 +1844,73 @@ final class ContinuousConversationCoordinatorTests: XCTestCase {
     }
 
     @MainActor
+    func testResumeSavedConversationAndEndFlushesIntoOriginalHistoryEntry() async throws {
+        let savedAt = Date().addingTimeInterval(-120)
+        let original = ConversationTurn(
+            id: UUID(), sequence: 4, speaker: .local, sourceLocale: "es-ES", targetLocale: "en-US",
+            sourceText: "Buenos días", translatedText: "Good morning", userEdited: true, createdAt: savedAt,
+            entities: [], route: .local, recognitionConfidence: 0.91, languageReviewStatus: .corrected
+        )
+        let saved = ConversationRecord(id: UUID(), createdAt: savedAt, updatedAt: savedAt,
+                                      languageA: "en-US", languageB: "es-ES", title: "At the station", turns: [original])
+        let range = CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 1))
+        let access = TestTranslationAuthorization()
+        let h = makeHarness(finishBatches: [[.speechEnded(range: range, reason: .silence)]],
+                            decisions: [Self.decision(text: "hello")], translations: ["hola"], access: access)
+        h.settings.value.saveHistoryOnDevice = true
+        let defaultPair = LanguagePair(traveler: .englishUS, local: .frenchFrance)
+        h.settings.value.pair = defaultPair
+        h.history.saveOnDevice(saved, enabled: true)
+        var newer = ConversationRecord(id: UUID(), createdAt: savedAt, updatedAt: savedAt.addingTimeInterval(60),
+                                       languageA: "en-US", languageB: "es-ES", title: "Another conversation", turns: [original])
+        newer.bottomSeat = .local
+        h.history.saveOnDevice(newer, enabled: true)
+        let talk = h.coordinator
+        access.allowed = false
+        talk.openConversation(saved)
+        XCTAssertEqual(talk.turns, [original])
+        XCTAssertEqual(talk.state, .interrupted)
+        XCTAssertEqual(h.history.conversations, [newer, saved])
+        talk.resumeSession()
+        XCTAssertFalse(talk.isCaptureActive)
+        XCTAssertEqual(h.capture.startCount, 0)
+        XCTAssertTrue(h.translation.preparations.isEmpty)
+        XCTAssertEqual(talk.record, saved)
+        talk.switchSeats()
+        XCTAssertEqual(h.history.conversations.last?.bottomSeat, .local)
+        XCTAssertEqual(h.history.conversations.last?.updatedAt, savedAt)
+
+        access.allowed = true
+        talk.resumeSession()
+        await assertEventually { talk.state == .listening }
+        await talk.endConversation()
+        XCTAssertEqual(talk.state, .idle)
+        XCTAssertNil(talk.record)
+        XCTAssertTrue(talk.turns.isEmpty)
+        XCTAssertFalse(talk.isCaptureActive)
+        XCTAssertEqual(h.translation.calls, [.init(text: "hello", speaker: .traveler, pair: h.pair)])
+        XCTAssertEqual(h.history.conversations.map(\.id), [saved.id, newer.id])
+        let updated = try XCTUnwrap(h.history.conversations.first)
+        XCTAssertEqual(updated.createdAt, savedAt)
+        XCTAssertEqual(updated.turns.first, original)
+        XCTAssertEqual(updated.turns.last?.sequence, 5)
+        XCTAssertEqual(updated.turns.last?.translatedText, "hola")
+        XCTAssertEqual(updated.bottomSeat, .local)
+
+        talk.openConversation(updated)
+        await talk.endConversation()
+        XCTAssertEqual(h.history.conversations.first, updated)
+        XCTAssertEqual(h.settings.value.pair, defaultPair)
+        talk.start(pair: h.settings.value.pair)
+        await assertEventually { talk.state == .listening }
+        XCTAssertNotEqual(talk.record?.id, saved.id)
+        XCTAssertEqual(talk.record?.languagePair, defaultPair)
+        XCTAssertTrue(talk.turns.isEmpty)
+        await talk.endConversation()
+        XCTAssertEqual(h.history.conversations.count, 2)
+    }
+
+    @MainActor
     func testLockedTranslationCannotStartCapture() async {
         let access = TestTranslationAuthorization()
         access.allowed = false

@@ -7,7 +7,10 @@ enum TalkDestination: Hashable { case manual, languagePacks, settings, shareApp 
 struct AppNavigation {
     enum Tab { case talk, split, history }
 
-    var selection: Tab = .split
+    var lastConversationTab: Tab = .split
+    var selection: Tab = .split {
+        didSet { if selection != .history { lastConversationTab = selection } }
+    }
     var talkPath: [TalkDestination] = []
     var splitPath: [TalkDestination] = []
 
@@ -60,9 +63,14 @@ struct RootView: View {
         .sheet(isPresented: $access.requestsPaywall, onDismiss: access.paywallDidDismiss) {
             SpeakDuetSubscriptionView(subscription: container.subscription, access: access)
         }
+        .onReceive(container.history.didDelete) { id in
+            if let current = continuous.record, id == nil || id == current.id {
+                continuous.cancelSession()
+            }
+        }
         .preferredColorScheme(settings.value.appearance.colorScheme)
         .onChange(of: settings.value.continuousTranslationStrategy) { _, _ in
-            Task { await languagePacks.check(settings.value.pair) }
+            Task { await languagePacks.check(continuous.displayedPair) }
         }
         .onChange(of: onboarding.isComplete && navigation.showsConversation && scenePhase == .active, initial: true) { _, active in
             continuous.handleSceneActivity(isActive: active)
@@ -80,7 +88,13 @@ struct RootView: View {
             }
             Tab("History", systemImage: "clock", value: AppNavigation.Tab.history) {
                 NavigationStack {
-                    HistoryView(store: container.history, settings: settings)
+                    HistoryView(store: container.history, settings: settings) { saved in
+                        continuous.openConversation(saved)
+                        confirmedSetupNeeded = false
+                        let tab = navigation.lastConversationTab
+                        if tab == .split { navigation.splitPath = [] } else { navigation.talkPath = [] }
+                        navigation.selection = tab
+                    }
                         .toolbar {
                             ToolbarItem(placement: .topBarTrailing) {
                                 Menu {
@@ -106,7 +120,7 @@ struct RootView: View {
         ) { _ in
             Task {
                 container.languagePacks.invalidateCatalog()
-                await container.languagePacks.check(container.settings.value.pair)
+                await container.languagePacks.check(continuous.displayedPair)
             }
         }
     }
@@ -129,7 +143,10 @@ struct RootView: View {
     private func destination(_ route: TalkDestination) -> some View {
         switch route {
         case .manual:
-            ConversationView(orchestrator: container.conversation, settings: settings, capabilities: container.capabilities)
+            ConversationView(orchestrator: container.conversation, settings: settings, capabilities: container.capabilities,
+                             continuing: continuous.record) { updated in
+                if continuous.record?.id == updated.id { continuous.openConversation(updated) }
+            }
         case .languagePacks:
             LanguagePacksView(manager: languagePacks, settings: settings)
         case .shareApp:
