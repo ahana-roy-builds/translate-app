@@ -209,7 +209,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
                 return false
             }
             if nextSequence >= ConversationContentPolicy.maximumTurns {
-                errorMessage = "This conversation is full. End it to start a new one."
+                errorMessage = "This conversation is full. Tap Stop twice to start a new one."
                 return false
             }
             return true
@@ -765,7 +765,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
             let duration = CMTimeGetSeconds(range.duration)
             guard duration.isFinite, duration > 0 else { continue }
             guard nextSequence < ConversationContentPolicy.maximumTurns else {
-                errorMessage = "This conversation reached 500 turns. End it and start a new conversation."
+                errorMessage = "This conversation reached 500 turns. Tap Stop twice to start a new one."
                 isEnding = true
                 state = .ending
                 endingTask = Task { @MainActor [weak self] in

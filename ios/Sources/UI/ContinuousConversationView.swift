@@ -43,9 +43,9 @@ struct ContinuousTalkPresentation {
 
     static func canEndSession(in state: ContinuousConversationState) -> Bool {
         switch state {
-        case .preparing, .listening, .catchingUp, .pausedForPlayback, .paused:
+        case .paused, .interrupted, .ended, .failed:
             true
-        case .idle, .pausing, .resuming, .ending, .ended, .interrupted, .failed:
+        case .idle, .preparing, .listening, .catchingUp, .pausedForPlayback, .pausing, .resuming, .ending:
             false
         }
     }
@@ -157,6 +157,12 @@ struct ContinuousConversationView: View {
     @State private var showVoiceDetails = false
     @State private var showSafetyInformation = false
     @State private var recheckBeforeStarting = false
+    private struct ClearConfirmation: Equatable {
+        let conversationID: UUID
+        let deadline: ContinuousClock.Instant
+    }
+    private static let clearPrompt = "Tap Stop again to clear."
+    @State private var clearConfirmation: ClearConfirmation?
     @State private var showsPauseHint = false
     @AccessibilityFocusState private var statusFocused: Bool
 
@@ -194,9 +200,7 @@ struct ContinuousConversationView: View {
         .navigationTitle("Speak Duet")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if showsWaveLayout && coordinator.record != nil {
-                ToolbarItem(placement: .topBarLeading) { endConversationButton }
-            } else if usesToolbarLanguagePicker {
+            if usesToolbarLanguagePicker && !isFocusedOnConversation {
                 ToolbarItem(placement: .topBarLeading) {
                     languageHeader.frame(width: 260)
                 }
@@ -204,7 +208,6 @@ struct ContinuousConversationView: View {
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 speakerPreferenceButton
-                if !showsWaveLayout && coordinator.record != nil { endConversationButton }
                 overflowMenu
                     .disabled(coordinator.isReviewedPlaybackActive)
             }
@@ -249,6 +252,12 @@ struct ContinuousConversationView: View {
             guard scenePhase == .active, coordinator.state != .interrupted else { return }
             await languagePacks.checkIfNeeded(displayedPair)
         }
+        .task(id: clearConfirmation) {
+            guard let pending = clearConfirmation else { return }
+            do { try await ContinuousClock().sleep(until: pending.deadline) } catch { return }
+            if clearConfirmation == pending { clearConfirmation = nil }
+        }
+        .onChange(of: stoppableConversationID) { _, _ in clearConfirmation = nil }
         .task(id: canCyclePauseHint) {
             showsPauseHint = false
             guard canCyclePauseHint else { return }
@@ -281,6 +290,7 @@ struct ContinuousConversationView: View {
             else if canDownloadPair { downloadPrompt = pair }
         }
         .onDisappear {
+            clearConfirmation = nil
             recheckBeforeStarting = false
         }
         .onChange(of: displayedPair) { _, _ in
@@ -339,8 +349,7 @@ struct ContinuousConversationView: View {
                     ZStack {
                         TalkWaveRibbon(phase: installingPair ? .resolving : wavePhase)
                             .allowsHitTesting(false)
-                        primaryMicrophoneButton(diameter: 60)
-                            .background(TranslatorTheme.softAccent, in: Circle().inset(by: -4))
+                        conversationControls(diameter: 60)
                     }
                     .padding(.horizontal, 16)
                     ViewThatFits(in: .vertical) {
@@ -394,13 +403,19 @@ struct ContinuousConversationView: View {
 
     private func sessionStatus(_ status: String) -> some View {
         let hintVisible = canCyclePauseHint && showsPauseHint
+        let normalStatus = hintVisible ? "Tap to pause" : isListeningForPauseHint ? "Listening" : status
+        let confirming = clearConfirmation != nil && clearConfirmation?.conversationID == stoppableConversationID
         return ZStack {
+            if stoppableConversationID != nil {
+                Text(Self.clearPrompt).hidden().accessibilityHidden(true)
+            }
             if isListeningForPauseHint {
                 Text("Tap to pause").hidden().accessibilityHidden(true)
             }
-            Text(hintVisible ? "Tap to pause" : isListeningForPauseHint ? "Listening" : status)
+            Text(confirming ? Self.clearPrompt : normalStatus)
                 .contentTransition(.opacity)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: hintVisible)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: confirming)
                 .accessibilityFocused($statusFocused)
                 .accessibilityIdentifier("talk.session-status")
         }
@@ -473,7 +488,7 @@ struct ContinuousConversationView: View {
                       systemImage: "mic.badge.plus")
             }
         } else if languagePacks.readiness.coreUnavailable {
-            Text(coordinator.record == nil ? "Choose another language to use this iPhone." : "End this conversation to choose another language.").font(.subheadline)
+            Text(coordinator.record == nil ? "Choose another language to use this iPhone." : "Tap Stop twice to clear this conversation and choose another language.").font(.subheadline)
         } else if canDownloadPair {
             if let error = languagePacks.errorMessage { Text(error).font(.caption) }
             Button {
@@ -672,7 +687,7 @@ struct ContinuousConversationView: View {
                     .padding(.horizontal)
             }
 
-            primaryMicrophoneButton(diameter: 76)
+            conversationControls(diameter: 76)
                 .frame(height: 78)
 
             sessionStatus(coordinator.statusText)
@@ -709,11 +724,54 @@ struct ContinuousConversationView: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { microphoneFrame = $0 }
     }
 
-    private var endConversationButton: some View {
-        Button("End", role: .destructive) { Task { await coordinator.endConversation() } }
-            .disabled(!canEndSession)
-            .accessibilityLabel("End conversation")
-            .accessibilityIdentifier("talk.end")
+    private func conversationControls(diameter: CGFloat) -> some View {
+        ZStack {
+            primaryMicrophoneButton(diameter: diameter)
+                .background {
+                    if showsWaveLayout { Circle().inset(by: -4).fill(TranslatorTheme.softAccent) }
+                }
+            if let id = stoppableConversationID {
+                Button { stopTapped(in: id) } label: {
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(TranslatorTheme.stop)
+                        .frame(width: 16, height: 16)
+                        .frame(width: 44, height: 44)
+                        .background(TranslatorTheme.card, in: Circle())
+                        .overlay { Circle().strokeBorder(TranslatorTheme.stop.opacity(0.4)) }
+                        .background(TranslatorTheme.canvas, in: Circle().inset(by: -4))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Stop conversation")
+                .accessibilityHint(clearConfirmation == nil ? "Shows a prompt to clear this conversation" : Self.clearPrompt)
+                .accessibilityIdentifier("talk.end")
+                .offset(x: diameter / 2 + 14 + 22)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var stoppableConversationID: UUID? {
+        guard isVisible, scenePhase == .active, !coordinator.isReviewedPlaybackActive,
+              ContinuousTalkPresentation.canEndSession(in: coordinator.state) else { return nil }
+        return coordinator.record?.id
+    }
+
+    private func stopTapped(in id: UUID) {
+        guard stoppableConversationID == id else { return }
+        let now = ContinuousClock.now
+        if let pending = clearConfirmation, pending.conversationID == id, now < pending.deadline {
+            clearConfirmation = nil
+            Task { @MainActor in
+                guard stoppableConversationID == id else { return }
+                await coordinator.endConversation()
+            }
+        } else {
+            clearConfirmation = ClearConfirmation(conversationID: id, deadline: now.advanced(by: .seconds(5)))
+            if UIAccessibility.isVoiceOverRunning {
+                UIAccessibility.post(notification: .announcement, argument: Self.clearPrompt)
+            }
+        }
     }
 
     private var speakerPreferenceButton: some View {
@@ -985,6 +1043,7 @@ struct ContinuousConversationView: View {
     }
 
     private func performPrimaryAction() {
+        clearConfirmation = nil
         if coordinator.state == .interrupted && !coordinator.authorizeListening() { return }
         if canDownloadPair {
             downloadPrompt = displayedPair
@@ -1018,10 +1077,6 @@ struct ContinuousConversationView: View {
             state: coordinator.state,
             hasTurns: !coordinator.turns.isEmpty
         )
-    }
-
-    private var canEndSession: Bool {
-        coordinator.record != nil && (!coordinator.isRunning || ContinuousTalkPresentation.canEndSession(in: coordinator.state))
     }
 
     private var emptyStateTitle: String {

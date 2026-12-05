@@ -293,11 +293,8 @@ final class ContinuousTalkPresentationTests: XCTestCase {
 
     func testEndAndDockPoliciesCoverTransientAndCompletedStates() {
         for state in [
-            ContinuousConversationState.preparing,
-            .listening,
-            .catchingUp(pendingTurns: 1),
-            .pausedForPlayback,
-            .paused(.user),
+            ContinuousConversationState.paused(.user),
+            .paused(.silence), .interrupted, .ended, .failed("Stopped"),
         ] {
             XCTAssertTrue(
                 ContinuousTalkPresentation.canEndSession(in: state),
@@ -315,9 +312,7 @@ final class ContinuousTalkPresentationTests: XCTestCase {
             ContinuousConversationState.pausing,
             .resuming,
             .ending,
-            .idle,
-            .ended,
-            .failed("Stopped"),
+            .idle, .preparing, .listening, .catchingUp(pendingTurns: 1), .pausedForPlayback,
         ] {
             XCTAssertFalse(
                 ContinuousTalkPresentation.canEndSession(in: state),
@@ -1942,6 +1937,10 @@ final class ContinuousConversationCoordinatorTests: XCTestCase {
         _ = try await harness.capture.emitBuffer()
         await assertEventually { harness.coordinator.turns.count == 1 }
         XCTAssertFalse(access.beginConversationPreview())
+        harness.coordinator.pauseSession()
+        await assertEventually { harness.coordinator.state == .paused(.user) }
+        harness.coordinator.resumeSession()
+        await assertEventually { harness.coordinator.state == .listening }
         _ = try await harness.capture.emitBuffer()
         await assertEventually { harness.coordinator.turns.count == 2 }
         harness.coordinator.endSession()

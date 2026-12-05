@@ -12,6 +12,7 @@ enum TranslatorTheme {
     static let edge = adaptive(0xC9CDE2, 0x444D72)
     static let ribbon = adaptive(0x2C346E, 0x10162C)
     static let signal = Color(red: 192 / 255, green: 202 / 255, blue: 1)
+    static let stop = adaptive(0xA62732, 0xFF9DA7)
     static let success = adaptive(0x176448, 0x92DBC0)
     static var softAccent: Color { accent.opacity(0.12) }
     static let cornerRadius: CGFloat = 16

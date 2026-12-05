@@ -134,7 +134,7 @@ final class OnboardingJourneyTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
         split.tap()
         tap("talk.primary-microphone", in: app)
-        XCTAssertTrue(app.staticTexts["Speak Duet Pro"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 10), app.debugDescription)
     }
 
     func testNewUserCanReachConversationBeforePaywall() {
@@ -146,7 +146,9 @@ final class OnboardingJourneyTests: XCTestCase {
             tap(id, in: app)
         }
         tap("tour.microphone", in: app)
-        XCTAssertTrue(app.buttons["talk.end"].waitForExistence(timeout: 12))
+        let mic = app.buttons["talk.primary-microphone"]
+        XCTAssertTrue(mic.wait(for: \.label, toEqual: "Pause listening", timeout: 12))
+        XCTAssertFalse(app.buttons["talk.end"].exists)
         XCTAssertFalse(app.staticTexts["Speak Duet Pro"].exists)
     }
 
@@ -185,6 +187,7 @@ final class OnboardingJourneyTests: XCTestCase {
             }
             XCTAssertFalse(app.tabBars.buttons["History"].isHittable)
             XCTAssertFalse(app.buttons["talk.traveler-language"].exists)
+            XCTAssertFalse(app.buttons["talk.end"].exists)
             attach(app, named: "Focused \(tab)")
 #if targetEnvironment(simulator)
             let sessionStatus = app.staticTexts["talk.session-status"]
@@ -202,7 +205,23 @@ final class OnboardingJourneyTests: XCTestCase {
                 XCTAssertEqual(mic.frame.midY, readyMicY, accuracy: 1, "Pausing moved the Face to Face mic")
             }
             XCTAssertTrue(app.tabBars.buttons["History"].isHittable)
-            tap("talk.end", in: app)
+            let stop = app.buttons["talk.end"]
+            XCTAssertTrue(stop.waitForExistence(timeout: 5))
+            XCTAssertEqual(mic.frame.midX, app.frame.midX, accuracy: 1)
+            XCTAssertEqual(stop.frame.midY, mic.frame.midY, accuracy: 1)
+            XCTAssertEqual(stop.frame.width, 44, accuracy: 1)
+            XCTAssertEqual(stop.frame.height, 44, accuracy: 1)
+            XCTAssertEqual(stop.frame.minX - mic.frame.maxX, 14, accuracy: 1)
+            if tab == "Face to Face" {
+                stop.tap()
+                let status = app.staticTexts["talk.session-status"]
+                XCTAssertTrue(status.wait(for: \.label, toEqual: "Tap Stop again to clear.", timeout: 3))
+                XCTAssertGreaterThan(status.frame.midY, mic.frame.maxY)
+                attach(app, named: "Paused Face to Face with clear prompt")
+                XCTAssertTrue(status.wait(for: \.label, toEqual: "Listening paused", timeout: 8))
+                XCTAssertEqual(mic.label, "Resume listening")
+            }
+            confirmClear(in: app)
             XCTAssertTrue(mic.wait(for: \.label, toEqual: "Start continuous conversation", timeout: 10))
             XCTAssertTrue(app.tabBars.buttons["History"].isHittable)
             XCTAssertTrue(app.buttons["talk.traveler-language"].wait(for: \.isHittable, toEqual: true, timeout: 5))
@@ -224,7 +243,7 @@ final class OnboardingJourneyTests: XCTestCase {
                 mic.tap()
                 XCTAssertTrue(mic.wait(for: \.label, toEqual: "Pause listening", timeout: 12))
                 FaceToFaceFrames(app).assertBalanced()
-                tap("talk.end", in: app)
+                confirmClear(in: app)
                 XCTAssertTrue(app.buttons["talk.swap-languages"].waitForExistence(timeout: 5))
                 XCUIDevice.shared.orientation = .portrait
             }
@@ -244,9 +263,11 @@ final class OnboardingJourneyTests: XCTestCase {
         """
         app.launch()
         for id in ["onboarding.continue", "onboarding.language.en-US", "onboarding.continue",
-                   "onboarding.language.es-ES", "onboarding.continue", "tour.skip"] {
+                   "onboarding.language.es-ES", "onboarding.continue"] {
             tap(id, in: app)
         }
+        let skipTour = app.buttons["tour.skip"]
+        if skipTour.waitForExistence(timeout: 3) { skipTour.tap() }
         let mic = app.buttons["talk.primary-microphone"]
         for layout in ["Face to Face", "Side by Side"] {
             if layout == "Side by Side" { app.tabBars.buttons[layout].tap() }
@@ -258,9 +279,13 @@ final class OnboardingJourneyTests: XCTestCase {
             for phrase in ["Bonjour", "Hello"] {
                 XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", phrase)).firstMatch.exists)
             }
+            if layout == "Face to Face" {
+                tap("talk.end", in: app)
+                XCTAssertTrue(app.staticTexts["talk.session-status"].wait(for: \.label, toEqual: "Tap Stop again to clear.", timeout: 3))
+            }
             tap("talk.primary-microphone", in: app)
             XCTAssertTrue(mic.wait(for: \.label, toEqual: "Pause listening", timeout: 10))
-            tap("talk.end", in: app)
+            confirmClear(in: app)
             XCTAssertTrue(mic.wait(for: \.label, toEqual: "Start continuous conversation", timeout: 8))
             XCTAssertEqual(app.buttons["talk.partner-language"].label, "Second language, Spanish")
             XCTAssertFalse(app.buttons["talk.end"].exists)
@@ -286,8 +311,9 @@ final class OnboardingJourneyTests: XCTestCase {
         tap("history.row.\(id)", in: app)
         XCTAssertTrue(mic.wait(for: \.label, toEqual: "Resume listening", timeout: 5))
         mic.tap()
-        XCTAssertTrue(app.staticTexts["Speak Duet Pro"].waitForExistence(timeout: 5))
-        tap("Done", in: app)
+        let dismissPaywall = app.buttons["Done"]
+        XCTAssertTrue(dismissPaywall.waitForExistence(timeout: 8), app.debugDescription)
+        dismissPaywall.tap()
         XCTAssertEqual(mic.label, "Resume listening")
     }
 
@@ -316,7 +342,7 @@ final class OnboardingJourneyTests: XCTestCase {
         listeningFrames.assertBalanced()
         XCTAssertFalse(app.buttons["talk.traveler-language"].exists)
         XCTAssertFalse(app.tabBars.buttons["History"].exists)
-        XCTAssertTrue(app.buttons["talk.end"].isHittable)
+        XCTAssertFalse(app.buttons["talk.end"].exists)
         mic.tap()
         XCTAssertTrue(mic.wait(for: \.label, toEqual: "Resume listening", timeout: 10))
         XCTAssertTrue(app.tabBars.buttons["History"].isHittable)
@@ -325,10 +351,11 @@ final class OnboardingJourneyTests: XCTestCase {
         let status = app.staticTexts["talk.session-status"]
         XCTAssertTrue(status.wait(for: \.label, toEqual: "Paused after 20 seconds of silence", timeout: 60))
         XCTAssertEqual(mic.label, "Resume listening")
+        XCTAssertTrue(app.buttons["talk.end"].isHittable)
         mic.tap()
         XCTAssertTrue(mic.wait(for: \.label, toEqual: "Pause listening", timeout: 15))
         XCTAssertFalse(app.tabBars.buttons["History"].exists)
-        tap("talk.end", in: app)
+        confirmClear(in: app)
         XCTAssertTrue(mic.wait(for: \.label, toEqual: "Start continuous conversation", timeout: 10))
         XCTAssertTrue(app.tabBars.buttons["History"].isHittable)
         XCTAssertTrue(app.buttons["talk.traveler-language"].isHittable)
@@ -461,6 +488,19 @@ final class OnboardingJourneyTests: XCTestCase {
     private func openSettings(in app: XCUIApplication) {
         tap("More options", in: app)
         tap("Settings", in: app)
+    }
+
+    private func confirmClear(in app: XCUIApplication) {
+        let mic = app.buttons["talk.primary-microphone"]
+        if mic.label == "Pause listening" { mic.tap() }
+        XCTAssertTrue(mic.wait(for: \.label, toEqual: "Resume listening", timeout: 8))
+        let stop = app.buttons["talk.end"]
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        stop.tap()
+        XCTAssertTrue(app.staticTexts["talk.session-status"].wait(for: \.label, toEqual: "Tap Stop again to clear.", timeout: 3))
+        XCTAssertEqual(mic.label, "Resume listening")
+        stop.tap()
+        XCTAssertTrue(stop.waitForNonExistence(timeout: 5))
     }
 
     private func tap(_ identifier: String, in app: XCUIApplication) {
