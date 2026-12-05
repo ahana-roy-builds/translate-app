@@ -134,7 +134,7 @@ final class OnboardingJourneyTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 5))
         split.tap()
         tap("talk.primary-microphone", in: app)
-        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 10), app.debugDescription)
+        assertPaywallPresented(in: app)
     }
 
     func testNewUserCanReachConversationBeforePaywall() {
@@ -263,11 +263,9 @@ final class OnboardingJourneyTests: XCTestCase {
         """
         app.launch()
         for id in ["onboarding.continue", "onboarding.language.en-US", "onboarding.continue",
-                   "onboarding.language.es-ES", "onboarding.continue"] {
+                   "onboarding.language.es-ES", "onboarding.continue", "tour.skip"] {
             tap(id, in: app)
         }
-        let skipTour = app.buttons["tour.skip"]
-        if skipTour.waitForExistence(timeout: 3) { skipTour.tap() }
         let mic = app.buttons["talk.primary-microphone"]
         for layout in ["Face to Face", "Side by Side"] {
             if layout == "Side by Side" { app.tabBars.buttons[layout].tap() }
@@ -311,9 +309,8 @@ final class OnboardingJourneyTests: XCTestCase {
         tap("history.row.\(id)", in: app)
         XCTAssertTrue(mic.wait(for: \.label, toEqual: "Resume listening", timeout: 5))
         mic.tap()
-        let dismissPaywall = app.buttons["Done"]
-        XCTAssertTrue(dismissPaywall.waitForExistence(timeout: 8), app.debugDescription)
-        dismissPaywall.tap()
+        assertPaywallPresented(in: app)
+        tap("Done", in: app)
         XCTAssertEqual(mic.label, "Resume listening")
     }
 
@@ -488,6 +485,14 @@ final class OnboardingJourneyTests: XCTestCase {
     private func openSettings(in app: XCUIApplication) {
         tap("More options", in: app)
         tap("Settings", in: app)
+    }
+
+    private func assertPaywallPresented(in app: XCUIApplication) {
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 10))
+        // StoreKit supplies its own title when the simulator storefront has no products.
+        let title = app.staticTexts.matching(NSPredicate(format: "label IN %@",
+                                                        ["Speak Duet Pro", "Subscription Unavailable"])).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 10), app.debugDescription)
     }
 
     private func confirmClear(in app: XCUIApplication) {

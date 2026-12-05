@@ -142,6 +142,7 @@ struct ContinuousConversationView: View {
     @State private var downloadPrompt: LanguagePair?
     @State private var confirmedDownload: LanguagePair?
     @State private var showingTour = false
+    @State private var tourPresenterReady = false
     @State private var startAfterTour = false
     @State private var languageFrame = CGRect.zero
     @State private var microphoneFrame = CGRect.zero
@@ -324,7 +325,7 @@ struct ContinuousConversationView: View {
     }
 
     private var shouldOfferTour: Bool {
-        showsWaveLayout && isVisible && onboarding.progress.tourPending == true && coreReady
+        showsWaveLayout && isVisible && tourPresenterReady && onboarding.progress.tourPending == true && coreReady
             && coordinator.record == nil && !coordinator.isSessionActive && !microphoneFrame.isEmpty && !languageFrame.isEmpty
     }
 
@@ -360,6 +361,11 @@ struct ContinuousConversationView: View {
                 }
                 .id(coordinator.record?.id)
             }
+        }
+        .background {
+            TourPresenterReadiness(isReady: $tourPresenterReady)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
         }
         .onChange(of: coordinator.turns.last?.id) { _, id in
             if id != nil, UIAccessibility.isVoiceOverRunning, let turn = coordinator.turns.last {

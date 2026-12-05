@@ -1,5 +1,32 @@
 import SwiftUI
 
+/// A tab's SwiftUI content can have valid frames before UIKit can present a cover from it.
+struct TourPresenterReadiness: UIViewControllerRepresentable {
+    @Binding var isReady: Bool
+
+    func makeUIViewController(context: Context) -> Controller {
+        let controller = Controller()
+        controller.setReady = { isReady = $0 }
+        return controller
+    }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    final class Controller: UIViewController {
+        var setReady: ((Bool) -> Void)?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            setReady?(true)
+        }
+
+        override func viewDidDisappear(_ animated: Bool) {
+            super.viewDidDisappear(animated)
+            setReady?(false)
+        }
+    }
+}
+
 struct ConversationTourView: View {
     let languageFrame: CGRect
     let microphoneFrame: CGRect
