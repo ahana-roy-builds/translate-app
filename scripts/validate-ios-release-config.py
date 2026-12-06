@@ -502,7 +502,7 @@ def validate_commerce(args: argparse.Namespace, errors: list[str]) -> int:
     if "on-device" not in disclosure or "not sent off this iPhone" not in disclosure:
         errors.append("Commerce microphone disclosure must describe on-device-only processing")
     project = Path(__file__).resolve().parents[1] / "ios"
-    firebase = read_plist(project / "Resources" / "GoogleService-Info.plist", "Firebase configuration", errors)
+    firebase = read_plist(project / "GoogleService-Info.plist", "Firebase configuration", errors)
     if firebase is not None:
         if firebase.get("BUNDLE_ID") != bundle_id:
             errors.append("Firebase BUNDLE_ID must match APP_BUNDLE_IDENTIFIER")

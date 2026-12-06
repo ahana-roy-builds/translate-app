@@ -43,7 +43,7 @@ responses match the corrected repository files.
 
 ## Remaining release work
 
-- [x] Receive and validate `ios/Resources/GoogleService-Info.plist` for the
+- [x] Receive and validate `ios/GoogleService-Info.plist` for the
   permanent bundle; set its exact reversed client ID in the Commerce override.
 - [ ] Verify Apple capability, Firebase Apple provider Service ID, Team ID,
   key ID/private key, and return URL. Private signing keys stay out of the repo.

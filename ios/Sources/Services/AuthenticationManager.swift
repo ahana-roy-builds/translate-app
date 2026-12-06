@@ -25,18 +25,16 @@ final class AuthenticationManager: ObservableObject {
 
     init(isEnabled: Bool, bundle: Bundle = .main) {
         // Never initialize a provider using placeholder or another app's config.
-        // FirebaseAuth is the only Firebase product linked by this application.
         if isEnabled,
+           let firebase = FirebaseApp.app(),
            let path = bundle.path(forResource: "GoogleService-Info", ofType: "plist"),
-           let options = FirebaseOptions(contentsOfFile: path),
-           options.bundleID == bundle.bundleIdentifier,
-           let clientID = options.clientID, !clientID.isEmpty,
+           firebase.options.bundleID == bundle.bundleIdentifier,
+           let clientID = firebase.options.clientID, !clientID.isEmpty,
            let infoData = try? Data(contentsOf: URL(fileURLWithPath: path)),
            let info = (try? PropertyListSerialization.propertyList(from: infoData, format: nil)) as? [String: Any],
            let reversedID = info["REVERSED_CLIENT_ID"] as? String,
            let types = bundle.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]],
            types.contains(where: { ($0["CFBundleURLSchemes"] as? [String])?.contains(reversedID) == true }) {
-            if FirebaseApp.app() == nil { FirebaseApp.configure(options: options) }
             GIDSignIn.sharedInstance.configuration = GIDConfiguration(clientID: clientID)
             isConfigured = true
         } else {

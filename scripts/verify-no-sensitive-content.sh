@@ -46,7 +46,7 @@ secret_patterns = [
 
 def local_firebase_public_key(path: Path, relative: str) -> bytes | None:
     """Allow only the validated, ignored, untracked iOS client config locally."""
-    if relative != "ios/Resources/GoogleService-Info.plist":
+    if relative != "ios/GoogleService-Info.plist":
         return None
     try:
         if path.stat().st_size > 65536:

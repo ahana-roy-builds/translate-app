@@ -81,7 +81,7 @@ class SensitiveContentTests(unittest.TestCase):
             self.assertIn("special non-regular", result.stderr)
 
     def firebase_scan(self, *, ignored: bool = True, tracked: bool = False,
-                      relative: str = "ios/Resources/GoogleService-Info.plist",
+                      relative: str = "ios/GoogleService-Info.plist",
                       extra: dict | None = None, suffix: str = "") -> subprocess.CompletedProcess[str]:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

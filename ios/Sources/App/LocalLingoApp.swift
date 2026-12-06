@@ -1,7 +1,25 @@
+import FirebaseCore
 import SwiftUI
+
+final class SpeakDuetAppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        if FirebaseApp.app() == nil,
+           let path = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist"),
+           let options = FirebaseOptions(contentsOfFile: path),
+           options.bundleID == Bundle.main.bundleIdentifier {
+            FirebaseApp.configure()
+        }
+        return true
+    }
+}
 
 @main
 struct LocalLingoApp: App {
+    @UIApplicationDelegateAdaptor(SpeakDuetAppDelegate.self) private var appDelegate
+
     var body: some Scene {
         WindowGroup {
             #if DEBUG

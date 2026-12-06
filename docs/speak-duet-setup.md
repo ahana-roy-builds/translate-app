@@ -109,7 +109,7 @@ commercial build:
    following the official instructions below. Apple private keys stay in
    provider configuration, never in the app or repository.
 3. The matching `GoogleService-Info.plist` is installed in
-   `ios/Resources/GoogleService-Info.plist` (Git-ignored) on this Mac, with
+   `ios/GoogleService-Info.plist` (Git-ignored) on this Mac, with
    `GOOGLE_REVERSED_CLIENT_ID` set to its exact `REVERSED_CLIENT_ID`. The app
    checks the bundle ID and callback scheme before initializing authentication.
    On another checkout, supply the ignored file and regenerate the project.

@@ -34,11 +34,16 @@ targets:
     dependencies:
       - package: Firebase
         product: FirebaseAuth
+      - package: Firebase
+        product: FirebaseAnalyticsCore
       - package: GoogleSignIn
         product: GoogleSignIn
     sources:
       - path: Sources
       - path: Resources
+        buildPhase: resources
+      - path: GoogleService-Info.plist
+        optional: true
         buildPhase: resources
     configFiles:
       Debug: Config/Debug.xcconfig
@@ -104,6 +109,9 @@ targets:
         buildPhase: resources
       - path: Config/LocalLingo.storekit
         buildPhase: resources
+      - path: GoogleService-Info.plist
+        optional: true
+        buildPhase: resources
     dependencies:
       - target: LocalLingo
     configFiles:
@@ -124,6 +132,9 @@ targets:
     platform: iOS
     sources:
       - path: UITests
+      - path: GoogleService-Info.plist
+        optional: true
+        buildPhase: resources
     dependencies:
       - target: LocalLingo
     configFiles:
