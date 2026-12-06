@@ -1,6 +1,29 @@
 import StoreKit
 import SwiftUI
 
+struct UsageSharingToggle: View {
+    @EnvironmentObject private var analytics: ProductAnalytics
+    let identifier: String
+    var onEnable: () -> Void = {}
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle(isOn: Binding(get: { analytics.isEnabled }, set: { enabled in
+                analytics.setEnabled(enabled)
+                if enabled { onEnable() }
+            })) {
+                Text("Share usage data").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier(identifier)
+            Text("Share feature use, language pairs, timings and subscription activity with Google Analytics. Audio, conversation text and saved history stay on this iPhone. Change this anytime in Settings.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 struct SettingsView: View {
     @ObservedObject var settings: SettingsStore
     @ObservedObject var subscription: SubscriptionManager
@@ -10,6 +33,7 @@ struct SettingsView: View {
     @ObservedObject var languagePacks: LanguagePackManager
     let onlineClient: any OnlineTranslationClient
     let capabilities: AppCapabilities
+    @EnvironmentObject private var analytics: ProductAnalytics
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showPaywall = false
     @State private var confirmDeleteAll = false
@@ -184,7 +208,9 @@ struct SettingsView: View {
                     Text(capabilities.onlineFeaturesEnabled ? "Never saved; Online audio is transiently processed by Google" : "Never saved; processed on this iPhone")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                LabeledContent("Analytics content", value: "Never logged")
+                if analytics.isAvailable {
+                    UsageSharingToggle(identifier: "settings.usageSharing")
+                }
                 Text(capabilities.onlineFeaturesEnabled
                      ? "Local Only is a hard network boundary for conversation content. Language downloads and App Store features may use Apple services. Saved text history never leaves this iPhone."
                      : "Conversation content stays on this iPhone. Language downloads may use Apple services. Saved text history never leaves this iPhone.")

@@ -5,7 +5,9 @@ import importlib.util
 import io
 import json
 import os
+import plistlib
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -17,7 +19,7 @@ spec.loader.exec_module(validator)
 
 
 class CommerceConfigTests(unittest.TestCase):
-    def validate(self, **overrides):
+    def validate(self, *, info_plist=ROOT / "ios/Config/Info.plist", privacy_manifest=None, **overrides):
         values = dict(
             APP_BUNDLE_IDENTIFIER="com.acme.speakduet", DEVELOPMENT_TEAM="ABCDE12345",
             APP_RUNTIME_ENVIRONMENT="commerce", RELEASE_BUILD_ID="commerce-build-0001",
@@ -40,9 +42,9 @@ class CommerceConfigTests(unittest.TestCase):
         def read(path, name, errors):
             return firebase if name == "Firebase configuration" else original_read(path, name, errors)
         args = SimpleNamespace(build_environment=True, config=ROOT / "ios/Config/Commerce.xcconfig",
-                               privacy_manifest=None, emit_resolved_config=None,
+                               privacy_manifest=privacy_manifest, emit_resolved_config=None,
                                app_icon=ROOT / "ios/Resources/Assets.xcassets/AppIcon.appiconset/Contents.json",
-                               info_plist=ROOT / "ios/Config/Info.plist")
+                               info_plist=info_plist)
         errors = []
         with patch.dict(os.environ, values, clear=True), patch.object(validator, "read_plist", side_effect=read), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             result = validator.validate_commerce(args, errors)
@@ -51,6 +53,48 @@ class CommerceConfigTests(unittest.TestCase):
     def test_both_plans_work_in_the_offline_configuration(self):
         result, errors = self.validate()
         self.assertEqual(result, 0, errors)
+
+    def test_analytics_collection_defaults_fail_closed(self):
+        original = plistlib.loads((ROOT / "ios/Config/Info.plist").read_bytes())
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "Info.plist"
+            for key in validator.ANALYTICS_DISABLED_DEFAULTS:
+                for value in (None, True, "NO"):
+                    with self.subTest(key=key, value=value):
+                        info = original.copy()
+                        if value is None:
+                            info.pop(key)
+                        else:
+                            info[key] = value
+                        path.write_bytes(plistlib.dumps(info))
+                        result, errors = self.validate(info_plist=path)
+                        self.assertEqual(result, 1)
+                        self.assertTrue(any(key in error for error in errors), errors)
+
+    def test_commerce_rejects_inconsistent_analytics_disclosures(self):
+        original = (ROOT / "ios/Resources/Commerce/PrivacyInfo.xcprivacy").read_bytes()
+        data_type = "NSPrivacyCollectedDataTypeDeviceID"
+        cases = {
+            "missing row": None,
+            "wrong purpose": {"NSPrivacyCollectedDataTypePurposes": ["NSPrivacyCollectedDataTypePurposeAppFunctionality"]},
+            "unlinked": {"NSPrivacyCollectedDataTypeLinked": False},
+            "tracking": {"NSPrivacyCollectedDataTypeTracking": True},
+        }
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "PrivacyInfo.xcprivacy"
+            for name, changes in cases.items():
+                with self.subTest(name=name):
+                    manifest = plistlib.loads(original)
+                    rows = manifest["NSPrivacyCollectedDataTypes"]
+                    row = next(row for row in rows if row["NSPrivacyCollectedDataType"] == data_type)
+                    if changes is None:
+                        rows.remove(row)
+                    else:
+                        row.update(changes)
+                    path.write_bytes(plistlib.dumps(manifest))
+                    result, errors = self.validate(privacy_manifest=path)
+                    self.assertEqual(result, 1)
+                    self.assertTrue(any(data_type in error for error in errors), errors)
 
     def test_local_catalog_matches_the_two_plans_and_shared_trial(self):
         catalog = json.loads((ROOT / "ios/Config/LocalLingo.storekit").read_text())

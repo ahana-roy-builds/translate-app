@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import XCTest
 @testable import LocalLingo
@@ -9,6 +10,35 @@ final class LanguagePackManagerTests: XCTestCase {
         traveler: .frenchFrance,
         local: .japaneseJapan
     )
+
+    func testOnlyAcceptedPairDownloadsReportAStartAndOneTerminalOutcome() async {
+        let manager = makeManager(speech: FakeSpeechAssetManager(readiness: readySpeechReadiness),
+                                  translation: FakeTripPackTranslationEngine([.downloadRequired]))
+        var outcomes: [UsageOutcome?] = []
+        let subscription = manager.pairDownload.sink { update in
+            XCTAssertEqual(update.pair, self.spanishPair)
+            outcomes.append(update.outcome)
+        }
+        defer { subscription.cancel() }
+        await manager.check(spanishPair)
+        await manager.loadCatalogIfNeeded()
+        XCTAssertTrue(outcomes.isEmpty)
+
+        await manager.install(spanishPair)
+        await manager.install(spanishPair) // Busy, so this does not start a second attempt.
+        manager.cancelInstallation()
+        await manager.preparePendingTranslation {} // Stale callback after cancellation.
+        XCTAssertEqual(outcomes, [nil, .cancelled])
+
+        await manager.install(spanishPair)
+        await manager.preparePendingTranslation({}, isReady: { false })
+        XCTAssertEqual(outcomes, [nil, .cancelled, nil, .failure])
+
+        await manager.install(spanishPair)
+        await manager.preparePendingTranslation {}
+        await manager.preparePendingTranslation {}
+        XCTAssertEqual(outcomes, [nil, .cancelled, nil, .failure, nil, .success])
+    }
 
     func testCatalogIsSharedAcrossNavigationUntilAssetsChange() async {
         let speech = FakeSpeechAssetManager(readiness: readySpeechReadiness)

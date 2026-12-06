@@ -4,6 +4,8 @@ import Foundation
 
 @MainActor
 final class LanguagePackManager: ObservableObject {
+    /// A nil outcome marks the start of an accepted pair installation.
+    let pairDownload = PassthroughSubject<(pair: LanguagePair, outcome: UsageOutcome?), Never>()
     @Published private(set) var readiness = TripReadiness()
     @Published private(set) var languageStates: [AppLanguage: LanguageAssetState]
     @Published private(set) var speechInventory = SpeechAssetInventorySnapshot.empty
@@ -223,6 +225,7 @@ final class LanguagePackManager: ObservableObject {
         isWorking = true
         installationDidSucceed = onReady
         activeOperation = .pair(pair)
+        pairDownload.send((pair, nil))
 
         let preparation = Task { await preparePair(pair, generation: current) }
         pairPreparation = preparation
@@ -282,7 +285,7 @@ final class LanguagePackManager: ObservableObject {
             if forward == .ready, reverse == .ready {
                 markUsed(pair.traveler)
                 markUsed(pair.local)
-                completeOperation(installed: true)
+                completeOperation(pairOutcome: .success)
                 return
             }
 
@@ -296,14 +299,14 @@ final class LanguagePackManager: ObservableObject {
             guard isCurrent(pair, current) else { return }
             if Task.isCancelled || error is CancellationError {
                 normalizePendingReadiness()
-                completeOperation()
+                completeOperation(pairOutcome: .cancelled)
                 return
             }
             let message = (error as? LocalizedError)?.errorDescription
                 ?? error.localizedDescription
             errorMessage = message
             setPairError(message, pair: pair)
-            completeOperation()
+            completeOperation(pairOutcome: .failure)
         }
     }
 
@@ -430,7 +433,7 @@ final class LanguagePackManager: ObservableObject {
         }
         errorMessage = nil
         noticeMessage = nil
-        completeOperation()
+        completeOperation(pairOutcome: .cancelled)
     }
 
     func prepareTranslation(using session: TranslationSession) async {
@@ -719,7 +722,7 @@ final class LanguagePackManager: ObservableObject {
         case .reverse: operationReadiness.translateReverse = .unknown
         }
         publishOperationReadiness()
-        completeOperation()
+        completeOperation(pairOutcome: .cancelled)
     }
 
     private func finishTranslationPreparation(
@@ -742,7 +745,7 @@ final class LanguagePackManager: ObservableObject {
             errorMessage = failureMessage
             setPairError(failureMessage, pair: token.pair)
             publishOperationReadiness()
-            completeOperation()
+            completeOperation(pairOutcome: .failure)
             return
         }
 
@@ -753,7 +756,7 @@ final class LanguagePackManager: ObservableObject {
             if operationReadiness.translateReverse == .ready {
                 markUsed(token.pair.traveler)
                 markUsed(token.pair.local)
-                completeOperation(installed: true)
+                completeOperation(pairOutcome: .success)
             } else {
                 await beginTranslationPreparation(
                     direction: .reverse,
@@ -766,7 +769,7 @@ final class LanguagePackManager: ObservableObject {
             publishOperationReadiness()
             markUsed(token.pair.traveler)
             markUsed(token.pair.local)
-            completeOperation(installed: true)
+            completeOperation(pairOutcome: .success)
         }
     }
 
@@ -1004,7 +1007,10 @@ final class LanguagePackManager: ObservableObject {
         installationProgress = nil
     }
 
-    private func completeOperation(installed: Bool = false) {
+    private func completeOperation(pairOutcome: UsageOutcome? = nil) {
+        if case let .pair(pair) = activeOperation, let pairOutcome {
+            pairDownload.send((pair, pairOutcome))
+        }
         let completion = installationDidSucceed
         pairPreparation = nil
         listenDownload = nil
@@ -1013,7 +1019,7 @@ final class LanguagePackManager: ObservableObject {
         activeOperation = nil
         clearPendingOperation()
         invalidateCatalog()
-        if installed { completion?(operationReadiness) }
+        if pairOutcome == .success { completion?(operationReadiness) }
     }
 
     private func normalizePendingReadiness() {

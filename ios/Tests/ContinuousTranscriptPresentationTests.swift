@@ -179,7 +179,7 @@ final class ContinuousTranscriptPresentationTests: XCTestCase {
             func panel(_ side: SpeakerSide) -> some View {
                 TalkParticipantPanel(side: side, language: LanguagePair().source(for: side), turns: turns,
                                      pending: pending, live: live,
-                                     allowsCorrection: false, playbackID: nil, canReplay: { _ in true },
+                                     allowsCorrection: false, playbackID: phase == .playback ? turns.last?.id : nil, canReplay: { _ in true },
                                      correct: { _ in }, replay: { _ in })
             }
             let split = VStack(spacing: 0) {
@@ -210,6 +210,7 @@ final class ContinuousTranscriptPresentationTests: XCTestCase {
         try await capture("First words", [], [:], early, .speaking)
         try await capture("Waiting for translation", [], [0: early], nil, .resolving)
         try await capture("First translation", [first], [:], nil, .quiet)
+        try await capture("Spoken translation playback", [first], [:], nil, .playback)
         try await capture("Partner replies", [first], [:], reply, .speaking, dark: true)
         let shortReply = turn(sequence: 1, speaker: .local, sourceLocale: "es-ES", targetLocale: "en-US",
                               sourceText: "Está cerca.", translatedText: "It’s nearby.")

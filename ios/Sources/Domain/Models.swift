@@ -426,6 +426,7 @@ struct ConversationRecord: Identifiable, Codable, Equatable, Sendable {
     var turns: [ConversationTurn]
     // Older history entries used the traveler's side at the bottom.
     var bottomSeat: SpeakerSide?
+    var talkMilestones: TalkMilestones?
 
     var languagePair: LanguagePair? {
         guard let traveler = AppLanguage.allCases.first(where: { $0.code == languageA }),

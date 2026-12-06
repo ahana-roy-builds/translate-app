@@ -15,6 +15,11 @@ final class ConversationOrchestrator: ObservableObject {
     @Published private(set) var isCommitting = false
     @Published var editableSource = ""
 
+    var analytics: ProductAnalytics? {
+        didSet { if oldValue !== analytics { talkSession = nil } }
+    }
+    private var talkSession: TalkAnalyticsSession?
+    private var pendingTiming: (endpoint: ContinuousClock.Instant, translatedAt: ContinuousClock.Instant)?
     private var pendingUserEdited = false
     private var machine = ConversationStateMachine()
     private let audio: AudioCaptureService
@@ -103,6 +108,10 @@ final class ConversationOrchestrator: ObservableObject {
         let now = Date()
         let pair = saved?.languagePair ?? settings.value.pair
         record = saved ?? ConversationRecord(id: UUID(), createdAt: now, updatedAt: now, languageA: pair.traveler.code, languageB: pair.local.code, title: "\(pair.traveler.displayName) – \(pair.local.displayName)", turns: [])
+        if let record {
+            talkSession = TalkAnalyticsSession.open(record,
+                origin: saved == nil ? .new : .continuation, recorder: analytics)
+        }
         turns = saved?.turns ?? []
         clearEphemeralState()
         if var decision = try? router.decide(
@@ -235,6 +244,7 @@ final class ConversationOrchestrator: ObservableObject {
             try access?.authorizeTranslation()
             try audio.start { buffer in try pipeline.append(buffer) }
             try transition(.listening(speaker))
+            talkSession?.listening(layout: .manual)
         } catch is CancellationError {
             recoverFromCancellation(operation: operation, speaker: speaker)
         } catch { fail(error, speaker: speaker, operation: operation) }
@@ -243,14 +253,15 @@ final class ConversationOrchestrator: ObservableObject {
     private func startFinishingTurn(speaker: SpeakerSide) {
         guard let context = activeContext, context.speaker == speaker, let pipeline = currentPipeline else { return }
         let operation = operationID
+        let endpoint = ContinuousClock.now
         do { try transition(.finalizing(speaker)) }
         catch { fail(error, speaker: speaker, operation: operation); return }
         startWork(operation: operation) { [weak self] in
-            await self?.finishTurn(context: context, pipeline: pipeline, operation: operation)
+            await self?.finishTurn(context: context, pipeline: pipeline, operation: operation, endpoint: endpoint)
         }
     }
 
-    private func finishTurn(context: TurnContext, pipeline: any ConversationPipeline, operation: UUID) async {
+    private func finishTurn(context: TurnContext, pipeline: any ConversationPipeline, operation: UUID, endpoint: ContinuousClock.Instant) async {
         do {
             try validate(operation)
             let captured = try await audio.stop()
@@ -267,6 +278,7 @@ final class ConversationOrchestrator: ObservableObject {
             try validate(operation)
             let integrity = integrityReport(source: result.sourceText, translation: result.translatedText, context: context)
             if integrity.hasMismatch { result.warnings.insert(.entityMismatch) }
+            pendingTiming = (endpoint, .now)
             pendingResult = result
             pendingIntegrity = integrity
             editableSource = result.sourceText
@@ -292,6 +304,7 @@ final class ConversationOrchestrator: ObservableObject {
             cleaned = try TurnTextPolicy.validated(editableSource)
             try transition(.translating(context.speaker))
         } catch {
+            talkSession?.failed(error, layout: .manual, fallback: .talkTranslationFailed)
             pendingErrorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             return
         }
@@ -334,6 +347,7 @@ final class ConversationOrchestrator: ObservableObject {
             if operationID == operation { try? transition(.confirming(context.speaker)) }
         } catch {
             guard operationID == operation else { return }
+            talkSession?.failed(error, layout: .manual, fallback: .talkTranslationFailed)
             pendingErrorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             try? transition(.confirming(context.speaker))
         }
@@ -381,12 +395,14 @@ final class ConversationOrchestrator: ObservableObject {
             let cleaned = try TurnTextPolicy.validated(text)
             try transition(.preparing(speaker))
             let selectedPair = pair
+            let endpoint = ContinuousClock.now
             startWork(operation: operation) { [weak self] in
                 await self?.prepareTypedTurn(
                     cleaned,
                     speaker: speaker,
                     pair: selectedPair,
-                    operation: operation
+                    operation: operation,
+                    endpoint: endpoint
                 )
             }
         } catch { fail(error, speaker: speaker, operation: operation) }
@@ -396,7 +412,8 @@ final class ConversationOrchestrator: ObservableObject {
         _ cleaned: String,
         speaker: SpeakerSide,
         pair selectedPair: LanguagePair,
-        operation: UUID
+        operation: UUID,
+        endpoint: ContinuousClock.Instant
     ) async {
         do {
             try validate(operation)
@@ -451,6 +468,7 @@ final class ConversationOrchestrator: ObservableObject {
             try validate(operation)
             let integrity = integrityReport(source: cleaned, translation: result.translatedText, context: context)
             if integrity.hasMismatch { result.warnings.insert(.entityMismatch) }
+            pendingTiming = (endpoint, .now)
             pendingResult = result
             pendingIntegrity = integrity
             editableSource = cleaned
@@ -499,6 +517,7 @@ final class ConversationOrchestrator: ObservableObject {
             try validate(operation)
             try await playback.speak(latest.translatedText, locale: target.locale, slower: settings.value.slowerSpeech)
             try validate(operation)
+            talkSession?.replayed(layout: .manual)
             try transition(.ready(readySpeaker))
         } catch is CancellationError {
             recoverFromCancellation(operation: operation, speaker: readySpeaker)
@@ -510,6 +529,7 @@ final class ConversationOrchestrator: ObservableObject {
         clearEphemeralState()
         turns = []
         record = nil
+        talkSession = nil
         machine.reset()
         state = machine.state
     }
@@ -521,6 +541,7 @@ final class ConversationOrchestrator: ObservableObject {
                 state: state,
                 isRequestingMicrophonePermission: permissionRequestOperation == operationID
               ) else { return }
+        if case .listening = state { talkSession?.paused(.talkInterruption, layout: .manual) }
         let recoverSpeaker = state.recoverySpeaker ?? .traveler
         cancelAll()
         clearEphemeralState()
@@ -584,6 +605,10 @@ final class ConversationOrchestrator: ObservableObject {
             turns.append(turn)
             record?.turns = turns
             record?.updatedAt = now
+            talkSession?.committed(turn.id, speaker: turn.speaker, layout: .manual,
+                endpoint: pendingTiming?.endpoint, translatedAt: pendingTiming?.translatedAt ?? .now)
+            record?.talkMilestones = talkSession?.milestones
+            pendingTiming = nil
 
             if context.saveOnDevice, settings.value.saveHistoryOnDevice, let record {
                 history.saveTurn(turn, in: record)
@@ -681,6 +706,12 @@ final class ConversationOrchestrator: ObservableObject {
 
     private func fail(_ error: Error, speaker: SpeakerSide, operation: UUID) {
         guard operationID == operation else { return }
+        let stage: UsageOutcome = switch state {
+        case .finalizing, .listening: .talkRecognitionFailed
+        case .translating: .talkTranslationFailed
+        default: .talkOtherError
+        }
+        talkSession?.failed(error, layout: .manual, fallback: stage)
         audio.cancel()
         currentPipeline?.cancel()
         playback.cancel()
@@ -694,6 +725,7 @@ final class ConversationOrchestrator: ObservableObject {
     private func captureInterrupted() {
         guard let speaker = state.speaker, case .listening = state else { return }
         let operation = beginOperation()
+        talkSession?.paused(.talkInterruption, layout: .manual)
         fail(PipelineError.server("Recording stopped because the audio route or app state changed."), speaker: speaker, operation: operation)
     }
 
@@ -723,6 +755,7 @@ final class ConversationOrchestrator: ObservableObject {
     }
 
     private func clearEphemeralState() {
+        pendingTiming = nil
         partialTranscript = ""
         pendingResult = nil
         pendingIntegrity = nil

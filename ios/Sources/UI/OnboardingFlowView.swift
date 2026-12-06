@@ -5,6 +5,7 @@ struct OnboardingFlowView: View {
     @ObservedObject var settings: SettingsStore
     @ObservedObject var languagePacks: LanguagePackManager
     let openManualConversation: () -> Void
+    @EnvironmentObject private var analytics: ProductAnalytics
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var setupAttempt = 0
     @State private var checkedPair = false
@@ -30,6 +31,9 @@ struct OnboardingFlowView: View {
                             .font(dynamicTypeSize.isAccessibilitySize ? .title.bold() : .largeTitle.bold())
                         Text("Tap the mic once and take turns speaking. Speak Duet translates when you pause.")
                         Text("Your conversation stays on this iPhone.").foregroundStyle(.secondary)
+                        if analytics.isAvailable {
+                            UsageSharingToggle(identifier: "onboarding.usageSharing") { analytics.onboardingStarted() }
+                        }
                         nextButton("Get started") { onboarding.progress.step = 1 }
                     case 1:
                         Text("What language do you speak?").font(.largeTitle.bold())
@@ -76,6 +80,9 @@ struct OnboardingFlowView: View {
             }
         }
         .tint(TranslatorTheme.accent)
+        .onAppear {
+            if analytics.isEnabled { analytics.onboardingStarted() }
+        }
     }
 
     private func prepare(_ pair: LanguagePair) async {
@@ -85,10 +92,10 @@ struct OnboardingFlowView: View {
         checkedPair = true
         let status = languagePacks.readiness
         if status.isReady(requiringVoices: false) {
-            finish(pair, manual: false)
+            finish(pair, outcome: .alreadyReady)
         } else if !status.coreUnavailable && !status.manualOnlyReady {
             await languagePacks.install(pair) { ready in
-                if ready.isReady(requiringVoices: false) { finish(pair, manual: false) }
+                if ready.isReady(requiringVoices: false) { finish(pair, outcome: .downloaded) }
             }
         }
     }
@@ -117,7 +124,7 @@ struct OnboardingFlowView: View {
             Text("This iPhone supports manual turns for this pair. Tap a speaker’s mic to record, then tap again to translate.")
             let textOnly = settings.value.autoSpeak && !status.isManualReady(requiringVoices: true)
             if textOnly { Text("The voices for this pair are unavailable. Starting in text mode turns off Auto Speak in Settings.") }
-            nextButton(textOnly ? "Start with Auto Speak off" : "Start manual conversation") { finish(pair, manual: true) }
+            nextButton(textOnly ? "Start with Auto Speak off" : "Start manual conversation") { finish(pair, outcome: .manual) }
         } else {
             if status.coreUnavailable {
                 Text("This pair is unavailable on this iPhone.")
@@ -132,9 +139,12 @@ struct OnboardingFlowView: View {
         }
     }
 
-    private func finish(_ pair: LanguagePair, manual: Bool) {
+    private func finish(_ pair: LanguagePair, outcome: UsageOutcome) {
         guard step == 3, pair == selectedPair, !onboarding.isComplete else { return }
-        if onboarding.complete(settings: settings), manual {
+        guard onboarding.complete(settings: settings) else { return }
+        analytics.record(.onboardingCompleted, pair: pair, layout: outcome == .manual ? .manual : .faceToFace,
+                         outcome: outcome)
+        if outcome == .manual {
             if !languagePacks.readiness.isManualReady(requiringVoices: true) {
                 settings.value.autoSpeak = false
             }

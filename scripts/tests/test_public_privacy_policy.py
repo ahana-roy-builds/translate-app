@@ -118,5 +118,22 @@ class PublicPrivacyPolicyTests(unittest.TestCase):
         self.assertEqual(manifest["NSPrivacyTrackingDomains"], [])
 
 
+class SpeakDuetPolicyTests(unittest.TestCase):
+    def test_commerce_policy_explains_usage_sharing_and_sdk_collection(self) -> None:
+        policy = ROOT / "distribution/speak-duet/privacy.html"
+        parser = PolicyHTMLParser()
+        parser.feed(policy.read_text(encoding="utf-8"))
+        visible = " ".join(" ".join(parser.text).lower().split())
+
+        for disclosure in (
+            "usage sharing is off by default", "share usage data", "settings",
+            "no audio", "account user id", "app-instance id", "masked ip",
+            "automatically record app store purchases", "idfa", "idfv",
+        ):
+            with self.subTest(disclosure=disclosure):
+                self.assertIn(disclosure, visible)
+        self.assertIn("https://support.google.com/analytics/answer/10285841", parser.links)
+
+
 if __name__ == "__main__":
     unittest.main()

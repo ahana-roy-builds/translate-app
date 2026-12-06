@@ -5,6 +5,7 @@ struct SpeakDuetSubscriptionView: View {
     @ObservedObject var subscription: SubscriptionManager
     @ObservedObject var access: TranslationAccessManager
     @Environment(\.dismiss) private var dismiss
+    @State private var recordedPresentation = false
     @State private var storeReloadID = UUID()
     @State private var selectedPlanID: Product.ID?
 
@@ -19,10 +20,21 @@ struct SpeakDuetSubscriptionView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if subscription.isEnabled, !SubscriptionManager.productIDs.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Restore Purchases") { Task { await subscription.restore() } }
+                            .disabled(subscription.loadingState == .restoring)
+                    }
+                }
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
             }
         }
         .tint(TranslatorTheme.accent)
+        .onAppear {
+            guard !recordedPresentation else { return }
+            recordedPresentation = true
+            subscription.analytics?.record(.paywallPresented)
+        }
         .task {
             if subscription.products.isEmpty && subscription.loadingState == .idle {
                 await subscription.refresh()
@@ -90,10 +102,16 @@ struct SpeakDuetSubscriptionView: View {
             header
         }
         .id(storeReloadID)
-        .subscriptionStoreControlStyle(SpeakDuetPlanPicker(selectedID: $selectedPlanID))
+        .subscriptionStoreControlStyle(SpeakDuetPlanPicker(selectedID: $selectedPlanID, onSelect: subscription.planSelected))
         .subscriptionStoreButtonLabel(.multiline)
         .storeButton(.hidden, for: .cancellation)
-        .storeButton(.visible, for: .restorePurchases)
+        .storeButton(.hidden, for: .restorePurchases)
+        .onInAppPurchaseStart { product in
+            subscription.purchaseStarted(product)
+        }
+        .onInAppPurchaseCompletion { product, result in
+            await subscription.storePurchaseCompleted(product, result)
+        }
         .subscriptionStorePolicyDestination(
             url: legalURL("TERMS_URL") ?? URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!,
             for: .termsOfService
@@ -115,17 +133,21 @@ struct SpeakDuetSubscriptionView: View {
 
 struct SpeakDuetPlanPicker: SubscriptionStoreControlStyle {
     @Binding var selectedID: Product.ID?
+    let onSelect: @MainActor (Product) -> Void
 
     func makeBody(configuration: Configuration) -> some View {
         let options = configuration.options
         let currentID = configuration.autoRenewPreference?.id
+        let selectedOption = options.first { $0.id == selectedID }
+            ?? options.first { $0.id == currentID }
+            ?? options.first { $0.subscriptionPeriod?.unit == .year }
+            ?? options.first
         let selection = Binding<Configuration.Option?> {
-            options.first { $0.id == selectedID }
-                ?? options.first { $0.id == currentID }
-                ?? options.first { $0.subscriptionPeriod?.unit == .year }
-                ?? options.first
+            selectedOption
         } set: { option in
+            let changed = option?.id != selectedOption?.id && option?.id != selectedID
             selectedID = option?.id
+            if changed, let option { onSelect(option.subscription) }
         }
         let monthly = configuration.allOptions.first {
             $0.subscription?.subscriptionPeriod.unit == .month

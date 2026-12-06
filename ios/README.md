@@ -433,3 +433,19 @@ and storage pressure, and all supported language directions.
 See the canonical [decision log](../docs/decision-log.md) and
 [release-trust contract](../docs/release-trust.md) before changing a deployment
 configuration or treating an artifact as release evidence.
+
+### Visual release package
+
+Run `make ios-release-screenshots` from the repository root after a major UI change. Xcode, its command-line tools, XcodeGen and iPhone simulators are required. The journey suite uses iPhone 17 by default. The StoreKit suite selects an installed iPhone on the simulator runtime matching the SDK and loads the repository's US test catalog. To choose other devices, pass `--destination` and `--store-destination` to `evaluation/scripts/release_screenshots.py`.
+
+The command prints a new directory under `evaluation/results/visual/`. Each run keeps its own XCTest results and logs. The ZIP contains the original PNGs, a clickable offline gallery, provenance, checksums, and review notes. The packager checks the expected tests and screenshots. Scripted transcript renders are labeled separately from whole-app screenshots.
+
+Open `review/index.html` and inspect every screen, including long translations, the rotated panel, both selected plans, billing terms, and the transition from saved History into each layout. Record which screens you checked and any issues in a text file. To finish the same package with findings and screenshots from the candidate's signed-in iPhone, run
+
+```sh
+python3 evaluation/scripts/release_screenshots.py --from-run "/path/to/capture" \
+  --review "/path/to/findings.txt" --plans "/path/to/available-plans.png" \
+  --management "/path/to/edit-subscription.png"
+```
+
+Record the device build, storefront and test date with the device findings when known. Omitted device evidence is listed in the manifest. Share the resulting `Speak-Duet-visual-review.zip` with the release handoff.

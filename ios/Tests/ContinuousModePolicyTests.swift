@@ -357,6 +357,23 @@ final class ContinuousTalkPresentationTests: XCTestCase {
     }
 }
 
+@MainActor
+final class TalkUsageSpy: UsageReporting {
+    private(set) var events: [(event: UsageEvent, fields: [String: String])] = []
+    let defaults = UserDefaults(suiteName: "TalkAnalyticsTests.\(UUID())")!
+
+    func makeAnalytics(enabled: Bool = true) -> ProductAnalytics {
+        let analytics = ProductAnalytics(defaults: defaults, reporter: self)
+        analytics.setEnabled(enabled)
+        return analytics
+    }
+
+    func setCollection(_ enabled: Bool) {}
+    func reset() {}
+    func log(_ event: UsageEvent, parameters: [String: String]) { events.append((event, parameters)) }
+    func count(_ event: UsageEvent) -> Int { events.filter { $0.event == event }.count }
+}
+
 final class ContinuousConversationCoordinatorTests: XCTestCase {
     @MainActor
     func testUnavailableContinuousSpeechFailsBeforeCaptureAndRetryRecovers() async {
@@ -1568,6 +1585,55 @@ final class ContinuousConversationCoordinatorTests: XCTestCase {
     }
 
     @MainActor
+    func testUsageFollowsActualListeningAndSuccessfulHistoryResume() async throws {
+        let range = CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 1))
+        let harness = makeHarness(finishBatches: [
+            [.speechEnded(range: range, reason: .silence)],
+            [.speechEnded(range: range, reason: .silence)]
+        ], decisions: [Self.decision(text: "hello"), Self.decision(text: "hola", language: .spanishSpain)])
+        let usage = TalkUsageSpy()
+        let talk = harness.coordinator
+        talk.analytics = usage.makeAnalytics()
+        talk.analyticsLayout = .sideBySide
+        harness.settings.value.saveHistoryOnDevice = true
+        defer { talk.cancelSession() }
+
+        harness.translation.prepareError = PipelineError.server("private error")
+        talk.start(pair: harness.pair)
+        await assertEventually { if case .failed = talk.state { true } else { false } }
+        XCTAssertEqual(usage.events.map(\.event), [.talkError])
+        XCTAssertEqual(usage.events.first?.fields["outcome"], UsageOutcome.talkTranslationFailed.rawValue)
+        XCTAssertFalse(harness.capture.isActive)
+        harness.translation.prepareError = nil
+        talk.retrySession(pair: harness.pair)
+        await assertEventually { talk.state == .listening }
+        talk.pauseSession()
+        await assertEventually { talk.state == .paused(.user) }
+        XCTAssertEqual(usage.count(.talkFirstSuccessfulTurn), 1)
+        XCTAssertEqual(usage.count(.talkTwoWayConversation), 0)
+        let saved = try XCTUnwrap(harness.history.conversations.first)
+        XCTAssertEqual(saved.talkMilestones?.firstTurn, true)
+        talk.cancelSession()
+        talk.openConversation(saved)
+        talk.replayTranslation(for: try XCTUnwrap(saved.turns.first?.id))
+        await assertEventually { usage.count(.talkReplay) == 1 }
+        XCTAssertEqual(usage.count(.talkHistoryResumed), 0)
+
+        talk.resumeSession()
+        await assertEventually { talk.state == .listening }
+        talk.pauseSession(reason: .silence)
+        await assertEventually { talk.state == .paused(.silence) }
+        XCTAssertEqual(usage.count(.talkListeningStarted), 1)
+        XCTAssertEqual(usage.count(.talkHistoryResumed), 1)
+        XCTAssertEqual(usage.count(.talkFirstSuccessfulTurn), 1)
+        XCTAssertEqual(usage.count(.talkTwoWayConversation), 1)
+        XCTAssertEqual(usage.count(.talkTurnLatency), 2)
+        XCTAssertEqual(usage.events.filter { $0.event == .talkPaused }.map { $0.fields["outcome"] },
+                       [UsageOutcome.talkUserPause.rawValue, UsageOutcome.talkSilencePause.rawValue])
+        XCTAssertEqual(harness.history.conversations.first?.talkMilestones?.twoWay, true)
+    }
+
+    @MainActor
     func testInstalledAppleModelsTranslateRecordedPausesOnDevice() async throws {
         try await verifyRecordedExchange(pair: LanguagePair(traveler: .englishUS, local: .spanishSpain),
                                          files: ["SpokenTurn", "SpokenReply", "SpokenTurn"])
@@ -1612,6 +1678,8 @@ final class ContinuousConversationCoordinatorTests: XCTestCase {
             playback: PlaybackService(synthesis: synthesis), settings: harness.settings,
             history: harness.history, access: TestTranslationAuthorization()
         )
+        let usage = TalkUsageSpy()
+        coordinator.analytics = usage.makeAnalytics()
         defer { coordinator.cancelSession() }
         coordinator.start(pair: pair)
 
@@ -1680,6 +1748,11 @@ final class ContinuousConversationCoordinatorTests: XCTestCase {
             XCTAssertLessThan(firstDraft, commit)
             print("Turn \(index + 1) first draft \(started.duration(to: firstDraft)), last speech buffer to commit \(speechFileEnded.duration(to: commit))")
             let turn = coordinator.turns[index]
+            let translated = coordinator.turns.filter { !$0.translatedText.isEmpty && !$0.warnings.contains(.unresolvedSpeaker) }
+            let directions = Set(translated.map(\.speaker))
+            XCTAssertEqual(usage.count(.talkFirstSuccessfulTurn), translated.isEmpty ? 0 : 1)
+            XCTAssertEqual(usage.count(.talkTwoWayConversation), directions.count == 2 ? 1 : 0)
+            XCTAssertEqual(usage.count(.talkTurnLatency), translated.count)
             XCTAssertEqual(turn.speaker, index == 1 ? .local : .traveler)
             XCTAssertFalse(turn.translatedText.isEmpty)
             if pair.isEnglishHindi {
@@ -1713,6 +1786,11 @@ final class ContinuousConversationCoordinatorTests: XCTestCase {
         coordinator.endSession()
         try await waitFor { coordinator.state == .ended }
         XCTAssertEqual(coordinator.turns.count, files.count)
+        XCTAssertEqual(usage.count(.talkListeningStarted), 1)
+        XCTAssertEqual(usage.count(.talkFirstSuccessfulTurn), 1)
+        XCTAssertEqual(usage.count(.talkTwoWayConversation), 1, "Expected a successful reply in the opposite direction")
+        XCTAssertEqual(usage.count(.talkReplay), voicesReady ? 2 : 0)
+        XCTAssertEqual(usage.count(.talkHistoryResumed), 0)
 #endif
     }
 

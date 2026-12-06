@@ -341,11 +341,15 @@ private struct LanguageAssetDetailView: View {
                     Button {
                         manager.downloadListen(for: language, protecting: settings.value.pair)
                     } label: {
-                        LabeledContent("Listen recognition") {
+                        HStack {
+                            Text("Listen recognition").foregroundStyle(.primary)
+                            Spacer()
                             Label("Download", systemImage: "arrow.down.circle")
                                 .foregroundStyle(TranslatorTheme.accent)
                         }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .disabled(manager.isWorking)
                     .accessibilityLabel("Download listening model")
                     .accessibilityIdentifier("languagePacks.downloadListen")

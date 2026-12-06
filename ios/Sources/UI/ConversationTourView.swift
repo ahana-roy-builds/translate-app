@@ -32,6 +32,7 @@ struct ConversationTourView: View {
     let microphoneFrame: CGRect
     let contentBottom: CGFloat
     let finish: (Bool) -> Void
+    @EnvironmentObject private var analytics: ProductAnalytics
 
     private enum Step {
         case languages, tabs, microphone
@@ -78,7 +79,7 @@ struct ConversationTourView: View {
                 .position(x: bounds.width / 2, y: below ? target.maxY + room / 2 : room / 2)
 
                 if step == .microphone {
-                    Button { finish(true) } label: {
+                    Button { complete(startConversation: true) } label: {
                         Color.clear.contentShape(Rectangle())
                     }
                     .frame(width: target.width, height: target.height)
@@ -93,9 +94,22 @@ struct ConversationTourView: View {
             transaction.animation = nil
         }
         .ignoresSafeArea()
-        .onAppear { captionFocused = true }
+        .onAppear {
+            analytics.record(.tourStarted)
+            captionFocused = true
+        }
         .onChange(of: step) { captionFocused = true }
-        .accessibilityAction(.escape) { finish(false) }
+        .accessibilityAction(.escape) { skip() }
+    }
+
+    private func complete(startConversation: Bool) {
+        analytics.record(.tourCompleted)
+        finish(startConversation)
+    }
+
+    private func skip() {
+        analytics.record(.tourSkipped)
+        finish(false)
     }
 
     private func targetRect(in bounds: CGRect) -> CGRect {
@@ -128,14 +142,14 @@ struct ConversationTourView: View {
                 .foregroundStyle(TranslatorTheme.ink)
                 .accessibilityFocused($captionFocused)
             HStack {
-                Button("Skip tour") { finish(false) }
+                Button("Skip tour") { skip() }
                     .accessibilityIdentifier("tour.skip")
                 Spacer()
                 Button {
                     switch step {
                     case .languages: step = .tabs
                     case .tabs: step = .microphone
-                    case .microphone: finish(false)
+                    case .microphone: complete(startConversation: false)
                     }
                 } label: {
                     Text(step == .microphone ? "Got it" : "Next")

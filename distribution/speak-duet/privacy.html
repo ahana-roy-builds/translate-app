@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="How Speak Duet handles on-device conversations, optional accounts, subscriptions, and beta feedback.">
+  <meta name="description" content="How Speak Duet handles on-device conversations, optional accounts and usage sharing, subscriptions, and beta feedback.">
   <link rel="icon" href="assets/app-icon.png">
   <link rel="stylesheet" href="assets/site.css">
   <title>Speak Duet Privacy Policy</title>
@@ -17,12 +17,13 @@
   <main id="main" class="wrap">
     <p class="eyebrow">Your information</p>
     <h1>Privacy policy</h1>
-    <p class="muted">Last updated November 6, 2026</p>
+    <p class="muted">Last updated December 6, 2026</p>
     <p>This policy covers the Speak Duet iPhone app provided by Ahana Roy, including its TestFlight beta, optional accounts, and Apple subscriptions.</p>
     <div class="panel"><p><strong>Conversation processing stays on your iPhone.</strong> Optional account services process identity information, and Apple manages subscription billing. Account services do not receive your conversation audio, translations, or saved history from Speak Duet.</p></div>
     <nav aria-label="Policy contents"><ul class="toc">
       <li><a href="#conversations">Conversations and local storage</a></li>
       <li><a href="#accounts">Optional accounts and service providers</a></li>
+      <li><a href="#analytics">Optional usage sharing</a></li>
       <li><a href="#purchases">Trials and subscriptions</a></li>
       <li><a href="#choices">Deletion and your choices</a></li>
       <li><a href="#feedback">Feedback, website, and contact</a></li>
@@ -37,13 +38,19 @@
     <p>You can use Speak Duet and purchase a subscription without creating a Speak Duet account. If you choose Apple or Google sign-in, the selected provider and Firebase Authentication process information needed to identify and authenticate you. This can include your name, email address or Apple relay email address, account identifier, sign-in credentials or tokens, and technical information such as IP address and user agent. The app does not ask you to create a separate password.</p>
     <p>Google’s sign-in service may also process profile information, including an associated phone number, device identifiers, approximate location, usage information, and other service data for functionality and analytics. Firebase Authentication declares diagnostic collection for analytics. These provider activities are separate from on-device conversation processing. Speak Duet does not request your contacts or GPS location.</p>
     <p>Firebase retains account information until deletion is requested. Provider security logs and backup copies can remain for the periods described in the provider’s policies. Google states that Firebase Authentication processes data in the United States. See <a href="https://firebase.google.com/support/privacy">Firebase’s privacy information</a> and <a href="https://policies.google.com/privacy">Google’s privacy policy</a>.</p>
-    <p>Speak Duet does not include advertising or use account information to track you across other companies’ apps and websites. We have not enabled a separate Google Analytics, advertising, or Crashlytics service in the app. Authentication providers still handle their own operational and diagnostic data.</p>
+    <p>Speak Duet does not include advertising or use account information to track you across other companies’ apps and websites.</p>
+
+    <h2 id="analytics">Optional usage sharing</h2>
+    <p>Usage sharing is off by default. If you turn it on, Speak Duet sends usage information to Google Analytics for Firebase to help us understand where setup, conversations, or purchases succeed or fail. The choice applies to this installation, whether you sign in or use the app as a guest. You can turn sharing off at any time in Speak Duet Settings and keep using the app. This stops future collection. Information already sent is subject to Analytics retention settings.</p>
+    <p>The app reports actions such as preparing a language pair, completing a translation in each direction, replaying a turn, or choosing a subscription. Depending on the action, it includes the selected languages, layout, outcome, elapsed time range, plan, or whether the build is a beta or public release. These events contain no audio, typed or recognized text, translations, saved history, or purchase receipts. Speak Duet does not send your name, email, or account user ID to Analytics.</p>
+    <p>Google Analytics assigns a random app-instance ID so it can count installations and group events across sessions. It also measures app opens, sessions and engagement, and receives information such as app version, device model, system version and language. Google can estimate your city or region from a masked IP address. Analytics may automatically record App Store purchases or subscriptions, including product, price, and currency. Speak Duet disables automatic screen reporting, collection of Apple’s vendor identifier (IDFV), and ad personalization. Analytics does not collect the advertising identifier (IDFA). See <a href="https://support.google.com/analytics/answer/10285841">Google’s explanation of iOS Analytics data collection</a>.</p>
 
     <h2 id="purchases">Trials and subscriptions</h2>
     <p>Apple manages trial eligibility, purchases, renewals, and refunds through your App Store account. Speak Duet reads verified StoreKit transactions on your iPhone to determine translation access. Speak Duet does not receive your payment card or bank details or upload purchase evidence to a developer-operated server. Your Apple purchasing account can differ from your optional Speak Duet account.</p>
 
     <h2 id="choices">Deletion and your choices</h2>
     <ul>
+      <li><strong>Usage sharing:</strong> In Speak Duet Settings, under Privacy &amp; Support, turn “Share usage data” on or off. Microphone access, account sign-in, and subscriptions have separate controls.</li>
       <li><strong>Account:</strong> In Settings → Account, choose Delete account and confirm with the same sign-in provider. This deletes your Firebase account identity; Apple sign-in authorization is revoked when applicable. It does not delete your Apple or Google account.</li>
       <li><strong>History:</strong> Use Settings → Delete all history, or select the option to erase local history during account deletion. Account deletion alone does not erase it unless you choose that option.</li>
       <li><strong>Subscription:</strong> Cancel separately through Apple. Deleting an account or uninstalling Speak Duet does not cancel billing.</li>

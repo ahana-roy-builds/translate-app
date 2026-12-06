@@ -1,6 +1,6 @@
 # Speak Duet TestFlight preparation
 
-Last updated November 6, 2026. This checklist applies to the **Speak Duet**
+This checklist applies to the **Speak Duet**
 scheme and **Commerce** archive configuration in this secondary repository.
 The legacy LocalLingo PrivateBeta/TestFlight release records are separate.
 
@@ -20,7 +20,7 @@ The legacy LocalLingo PrivateBeta/TestFlight release records are separate.
 | Firebase providers and live authentication | **In progress** | User reports Apple console checklist through step 3 complete: app capability, Services ID setup, and Sign in with Apple key creation. Actual Services ID/Key ID and Firebase provider save are not independently verified. Firebase Apple/Google provider confirmation and device testing remain. |
 | Local Commerce signing settings | Prepared | Ignored override contains bundle ID, Team ID, and monthly product ID. |
 | First TestFlight candidate configuration | Prepared; unsigned archive verified | Version `0.1.0 (1)`, release ID `speakduet-0.1.0-1-20261107T033540Z-fab28392` after correcting archive-script inputs. Configuration preflight and the full unsigned Commerce archive pass. Bundle name/identity/version, Firebase resource, and Commerce privacy manifest were verified in that local check. Signed Organizer archive and upload are tracked below. |
-| Privacy/support pages | **Published and verified** | GitHub Pages reports `built` from `main` / root. Support, privacy, CSS, and icon all return HTTPS 200 and match repo commit `52e9910`. Live URLs are configured in the ignored Commerce override. Dedicated contact remains pending; beta pages use TestFlight feedback. |
+| Privacy/support pages | Previous policy published | The original site was verified at commit `52e9910`. Publish and verify the revised analytics policy before distributing this build. |
 | App Store Connect URLs and App Privacy | **Draft saved — user confirmed** | User confirms completing the live privacy/support URL and draft data-type entry steps. Publishing is not confirmed. Final release report/provider behavior still needs review before publication. |
 | TestFlight copy and review notes | Drafted below | Enter contact details only into App Store Connect, after final device verification. |
 | Final Commerce archive and upload | **Uploaded; reached beta review — user confirmed** | Organizer archive metadata confirms `com.ahanaroy.speakduet`, `0.1.0 (1)`, Ahana's development signing identity and team `TXG4R2U7P3`. User reports successful upload and subsequently Waiting for Review under TestFlight → Builds → iOS. Installation remains unverified. |
@@ -35,8 +35,7 @@ assets resolve; public HTML contains no personal email address, old-account
 URL, or deployment placeholder. Browser checks covered 390px phone and 1280px
 desktop layouts, the subscription FAQ, page navigation, and dark appearance.
 Phone pages had no horizontal overflow or broken images; the browser console
-reported no errors. The public site is now published and its four page/asset
-responses match the corrected repository files.
+reported no errors. These checks covered the original published site.
 
 - Support: https://ahana-roy-builds.github.io/speak-duet-support/
 - Privacy: https://ahana-roy-builds.github.io/speak-duet-support/privacy.html
@@ -58,6 +57,8 @@ responses match the corrected repository files.
   TestFlight feedback remains the beta contact route.
 - [ ] Inspect the final archive's privacy report and complete App Privacy
   answers including SDK declarations listed below.
+- [ ] Verify consent on a device, check the TestFlight stream, and set up
+  the [seven-day activation report](speak-duet-analytics.md).
 - [x] Prepare version/build `0.1.0 (1)` and an immutable release build ID for
   the first upload candidate. Issue a fresh candidate ID for later changes.
 - [ ] Test physical-device language preparation and offline translation,
@@ -172,13 +173,15 @@ See [Apple's distribution workflow](https://developer.apple.com/documentation/xc
 
 ## Privacy disclosure inventory
 
-The app's own Commerce manifest declares name, email, and user ID for account
-functionality, linked to the user, without tracking. That is not the full SDK
-inventory. Local inspection of the pinned dependencies and their bundles in
-the unsigned device build found:
+For the analytics candidate, the Commerce manifest includes the following
+app and SDK uses. Account rows and analytics rows have different purposes.
+The provider rows below reflect earlier inspection of the pinned SDK bundles.
 
 | Source | Declared data | Linked | Declared purposes |
 | --- | --- | --- | --- |
+| Commerce account | Name, email address, user ID | Yes | App functionality |
+| Optional usage sharing | Device ID (Analytics app-instance ID), product interaction, coarse location | Yes, via installation | Analytics |
+| Optional usage sharing | Performance data (elapsed time ranges), other diagnostic data (failure outcomes), purchase history (checkout and possible automatic StoreKit events) | Yes, via installation | Analytics |
 | Google Sign-In 9.2.0 | Name, email address, phone number, coarse location | Yes | App functionality |
 | Google Sign-In 9.2.0 | User ID, other data types | Yes | App functionality and analytics |
 | Google Sign-In 9.2.0 | Device ID, other usage data | Yes | Analytics |
@@ -189,14 +192,20 @@ All these inspected manifests declare no tracking. Their declarations do not
 prove that every field is collected in every app flow. Use them as the
 conservative starting point for App Store answers and verify the final
 archive/provider settings. The app does not request phone, contacts, or GPS
-permissions or extra Google scopes. Do not equate absence of the separate
-Google Analytics product with absence of provider analytics/diagnostics.
+permissions or extra Google scopes. The Analytics SDK groups activity by a
+pseudonymous installation ID. The app supplies no Firebase Auth UID or other
+account ID to Analytics. Analytics has IDFA support excluded and IDFV collection,
+automatic screens, and ad personalization disabled. Auth and Google Sign-In
+perform their own processing independently of the usage-sharing switch.
 
 Conversation audio/text/history remain on-device. StoreKit purchase evidence
 is checked locally with Apple and is not sent to a developer backend in
 Commerce. Evaluate support information and Apple/TestFlight diagnostics based
 on the final support route and Apple's disclosure definitions; do not reuse
-the legacy app's "no data collected" answers.
+the legacy app's "no data collected" answers. Include optional collection in
+the App Privacy answers and check linkage, purposes, and tracking across all
+partners. [Apple App Privacy details](https://developer.apple.com/app-store/app-privacy-details/)
+and [Google Analytics iOS disclosures](https://support.google.com/analytics/answer/10285841).
 
 ## App Store Connect copy
 

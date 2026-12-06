@@ -118,7 +118,7 @@ final class LocalHistoryStore {
     private(set) var persistenceError: String?
     private(set) var storageDirectoryURL: URL?
 
-    init(inMemory: Bool = false) {
+    init(inMemory: Bool = false, directory: URL? = nil) {
         let resolvedContainer: ModelContainer
         do {
             if inMemory {
@@ -126,7 +126,7 @@ final class LocalHistoryStore {
                 let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
                 resolvedContainer = try ModelContainer(for: LocalConversationSnapshot.self, configurations: configuration)
             } else {
-                let directory = try Self.prepareProtectedDirectory()
+                let directory = try Self.prepareProtectedDirectory(directory)
                 storageDirectoryURL = directory
                 let schema = Schema([LocalConversationSnapshot.self])
                 let storeURL = directory.appending(path: "LocalHistory.store", directoryHint: .notDirectory)
@@ -147,9 +147,10 @@ final class LocalHistoryStore {
         context.autosaveEnabled = false
     }
 
-    private static func prepareProtectedDirectory() throws -> URL {
-        let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        let directory = base.appending(path: "LocalLingoPrivateHistory", directoryHint: .isDirectory)
+    private static func prepareProtectedDirectory(_ requestedDirectory: URL?) throws -> URL {
+        let directory = try requestedDirectory ?? FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+        ).appending(path: "LocalLingoPrivateHistory", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(
             at: directory,
             withIntermediateDirectories: true,

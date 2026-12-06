@@ -14,6 +14,20 @@ struct AppNavigation {
     var talkPath: [TalkDestination] = []
     var splitPath: [TalkDestination] = []
 
+    var visibleLayout: UsageLayout? {
+        let path: [TalkDestination]
+        switch selection {
+        case .history: return nil
+        case .talk: path = talkPath
+        case .split: path = splitPath
+        }
+        switch path.last {
+        case nil: return selection == .talk ? .sideBySide : .faceToFace
+        case .manual: return .manual
+        default: return nil
+        }
+    }
+
     var showsConversation: Bool {
         switch selection {
         case .talk: talkPath.isEmpty
@@ -33,6 +47,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var navigation = AppNavigation()
     @State private var confirmedSetupNeeded = false
+    @State private var downloadConsentRevision: Int?
 
     init(container: AppContainer) {
         _container = ObservedObject(wrappedValue: container)
@@ -72,10 +87,26 @@ struct RootView: View {
         .onChange(of: settings.value.continuousTranslationStrategy) { _, _ in
             Task { await languagePacks.check(continuous.displayedPair) }
         }
+        .onChange(of: onboarding.isComplete ? navigation.visibleLayout : nil, initial: true) { _, layout in
+            guard let layout else { return }
+            continuous.analyticsLayout = layout
+            container.analytics.record(.layoutOpened, layout: layout)
+        }
+        .onReceive(languagePacks.pairDownload) { update in
+            let analytics = container.analytics
+            if let outcome = update.outcome {
+                defer { downloadConsentRevision = nil }
+                guard downloadConsentRevision == analytics.consentRevision else { return }
+                analytics.record(.pairDownloadFinished, pair: update.pair, outcome: outcome)
+            } else {
+                downloadConsentRevision = analytics.isEnabled ? analytics.consentRevision : nil
+                analytics.record(.pairDownloadStarted, pair: update.pair)
+            }
+        }
         .onChange(of: onboarding.isComplete && navigation.showsConversation && scenePhase == .active, initial: true) { _, active in
             continuous.handleSceneActivity(isActive: active)
         }
-
+        .environmentObject(container.analytics)
     }
 
     private func supportedApp(viewportCenterY: CGFloat) -> some View {
@@ -92,6 +123,7 @@ struct RootView: View {
                         continuous.openConversation(saved)
                         confirmedSetupNeeded = false
                         let tab = navigation.lastConversationTab
+                        container.analytics.record(.historyOpened, layout: tab == .split ? .faceToFace : .sideBySide)
                         if tab == .split { navigation.splitPath = [] } else { navigation.talkPath = [] }
                         navigation.selection = tab
                     }
@@ -145,7 +177,7 @@ struct RootView: View {
         case .manual:
             ConversationView(orchestrator: container.conversation, settings: settings, capabilities: container.capabilities,
                              continuing: continuous.record) { updated in
-                if continuous.record?.id == updated.id { continuous.openConversation(updated) }
+                if continuous.record?.id == updated.id { continuous.openConversation(updated, fromHistory: false) }
             }
         case .languagePacks:
             LanguagePacksView(manager: languagePacks, settings: settings)
