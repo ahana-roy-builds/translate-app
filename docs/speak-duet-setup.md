@@ -23,6 +23,7 @@ so existing data and the test suite continue to work.
 - Accounts store identity only. Default language, settings, and history are
   not synchronized to Firebase. Usage sharing with Google Analytics for Firebase
   is optional for guests and account holders. It starts off and can be changed in Settings.
+  [Basic counts](../firebase/basic-usage/README.md) use a separate HTTPS endpoint and setting.
 - Deletion reauthenticates, revokes Apple authorization when applicable,
   deletes the Firebase identity, and optionally erases local text history.
 

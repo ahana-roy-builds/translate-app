@@ -126,7 +126,8 @@ class SpeakDuetPolicyTests(unittest.TestCase):
         visible = " ".join(" ".join(parser.text).lower().split())
 
         for disclosure in (
-            "usage sharing is off by default", "share usage data", "settings",
+            "detailed usage sharing is off by default", "share usage data", "share basic usage counts",
+            "discard", "persistent installation id", "designated storefronts", "settings",
             "no audio", "account user id", "app-instance id", "masked ip",
             "automatically record app store purchases", "idfa", "idfv",
         ):

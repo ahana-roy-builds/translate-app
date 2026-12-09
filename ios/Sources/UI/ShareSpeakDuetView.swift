@@ -46,6 +46,7 @@ struct ShareSpeakDuetView: View {
             }
         }
         .navigationTitle("Share Speak Duet")
+        .countedScreen(.share)
         .navigationBarTitleDisplayMode(.inline)
     }
 

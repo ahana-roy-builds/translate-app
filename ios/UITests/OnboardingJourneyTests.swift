@@ -10,11 +10,16 @@ final class OnboardingJourneyTests: XCTestCase {
         app.launchArguments = ["SpeakDuet.UITests"]
         app.launch()
 
+        let basic = app.switches["onboarding.basicCounts"].firstMatch
+        XCTAssertTrue(basic.waitForExistence(timeout: 10))
+        XCTAssertEqual(basic.value as? String, "1")
         let welcome = app.switches["onboarding.usageSharing"].firstMatch
         XCTAssertTrue(welcome.waitForExistence(timeout: 10))
         scrollTo(welcome, in: app)
         XCTAssertEqual(welcome.value as? String, "0")
         attach(app, named: "Usage sharing in onboarding")
+        tapSwitch(basic)
+        XCTAssertEqual(basic.value as? String, "0")
         tapSwitch(welcome)
         XCTAssertEqual(welcome.value as? String, "1")
         app.terminate()
@@ -31,6 +36,8 @@ final class OnboardingJourneyTests: XCTestCase {
         let settings = app.switches["settings.usageSharing"].firstMatch
         scrollTo(settings, in: app)
         XCTAssertEqual(settings.value as? String, "1")
+        let basicSetting = app.switches["settings.basicCounts"].firstMatch
+        XCTAssertEqual(basicSetting.value as? String, "0")
         attach(app, named: "Usage sharing in Settings")
         tapSwitch(settings)
         XCTAssertEqual(settings.value as? String, "0")

@@ -34,6 +34,8 @@
     <key>STOREKIT_ANNUAL_PRODUCT_ID</key><string>$(STOREKIT_ANNUAL_PRODUCT_ID)</string>
     <key>PRIVACY_POLICY_URL</key><string>$(PRIVACY_POLICY_URL)</string>
     <key>TERMS_URL</key><string>$(TERMS_URL)</string>
+    <key>BASIC_USAGE_ENDPOINT</key><string>$(BASIC_USAGE_ENDPOINT)</string>
+    <key>BASIC_USAGE_STOREFRONTS</key><string>$(BASIC_USAGE_STOREFRONTS)</string>
     <key>SPEAK_DUET_APP_STORE_ID</key><string>$(SPEAK_DUET_APP_STORE_ID)</string>
     <key>SUPPORT_URL</key><string>$(SUPPORT_URL)</string>
     <key>ITSAppUsesNonExemptEncryption</key><false/>

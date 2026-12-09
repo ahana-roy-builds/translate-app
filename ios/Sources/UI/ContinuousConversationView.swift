@@ -233,7 +233,8 @@ struct ContinuousConversationView: View {
                 if isVisible && primaryActionEnabled { performPrimaryAction() }
             }
         }) {
-            ConversationTourView(languageFrame: languageFrame, microphoneFrame: microphoneFrame, contentBottom: contentBottom) { start in
+            ConversationTourView(languageFrame: languageFrame, microphoneFrame: microphoneFrame, contentBottom: contentBottom,
+                                 isInitialTour: onboarding.progress.tourPending == true) { start in
                 // The cover's presenter owns the dismissal animation.
                 withTransaction(\.disablesAnimations, true) {
                     onboarding.progress.tourPending = false

@@ -12,11 +12,11 @@ struct UsageSharingToggle: View {
                 analytics.setEnabled(enabled)
                 if enabled { onEnable() }
             })) {
-                Text("Share usage data").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                Text("Share detailed analytics").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
             .accessibilityIdentifier(identifier)
-            Text("Share feature use, language pairs, timings and subscription activity with Google Analytics. Audio, conversation text and saved history stay on this iPhone. Change this anytime in Settings.")
+            Text("Share feature use, language pairs, timings and subscription activity with Google Analytics.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -208,6 +208,9 @@ struct SettingsView: View {
                     Text(capabilities.onlineFeaturesEnabled ? "Never saved; Online audio is transiently processed by Google" : "Never saved; processed on this iPhone")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                if let basic = analytics.basic, basic.available {
+                    BasicUsageToggle(counts: basic, identifier: "settings.basicCounts")
+                }
                 if analytics.isAvailable {
                     UsageSharingToggle(identifier: "settings.usageSharing")
                 }
@@ -223,6 +226,7 @@ struct SettingsView: View {
         .scrollContentBackground(.hidden)
         .background(TranslatorTheme.canvas)
         .navigationTitle("Settings")
+        .countedScreen(.settings)
         .tint(TranslatorTheme.accent)
         .task(id: settings.value.pair) { await languagePacks.checkIfNeeded(settings.value.pair) }
         .sheet(isPresented: $showPaywall) { SpeakDuetSubscriptionView(subscription: subscription, access: access) }

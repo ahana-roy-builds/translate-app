@@ -30,6 +30,7 @@ struct SpeakDuetSubscriptionView: View {
             }
         }
         .tint(TranslatorTheme.accent)
+        .countedScreen(.paywall)
         .onAppear {
             guard !recordedPresentation else { return }
             recordedPresentation = true

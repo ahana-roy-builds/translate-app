@@ -1,5 +1,7 @@
 # Verify Speak Duet usage sharing and seven-day activation
 
+The app has independent choices for basic counts and detailed analytics. See the [basic counts report and rollout](../firebase/basic-usage/README.md). This guide covers **Share detailed analytics**, called **Share usage data** in build 14.
+
 ## Set up the GA4 property
 
 1. In Firebase project settings → Integrations → Google Analytics, verify the linked GA4 property. In GA4 Admin → Data streams, select the iOS stream for `com.ahanaroy.speakduet`. Record the property, stream, time zone and event-data retention setting. Confirm Google signals, ad personalization, Ads links and advertising data sharing are off. Speak Duet supplies no account User-ID or direct Apple Search Ads attribution. [Firebase collection controls](https://firebase.google.com/docs/analytics/ios/configure-data-collection)
@@ -21,10 +23,10 @@ Fields vary by event. History or layout events can omit the language pair. The a
 
 | Action | Evidence to collect |
 | --- | --- |
-| Install fresh and leave **Share usage data** off. Use the app and relaunch. | Switch stays off. Check device SDK logs or network observations for absence of Analytics event uploads, including automatic events. Account or Apple service requests have separate purposes. |
+| Install fresh and leave **Share detailed analytics** off. Use the app and relaunch. | Switch stays off. Check device SDK logs or network observations for absence of Analytics event uploads, including automatic events. Account or Apple service requests have separate purposes. |
 | On a fresh onboarding run, opt in. Prepare English–Spanish, start listening and translate in each direction in one conversation. Repeat with English–Hindi in another layout. | One `onboarding_started` per opted-in onboarding installation. Check `onboarding_completed`, `listening_started`, `first_translation`, then `two_way_conversation`. Inspect fields and repeat a turn, replay, correct, open History and resume. Those repeat actions must not duplicate conversation milestones. |
 | Cancel checkout, then complete an eligible sandbox trial or purchase. Restore and relaunch. | Check `checkout_result` for cancellation and the verified `trial` or `paid` outcome. Restore uses `restore_result`. An SDK-generated `in_app_purchase` may also occur. Count verified app outcomes once and keep automatic revenue events separate. |
-| Turn sharing off under Settings → Privacy & Support → Share usage data. Perform fresh actions, relaunch and repeat. | Verify collection remains off and no events from actions after withdrawal arrive. Already-uploaded events can remain visible. Inspect opted-in payloads for unexpected text, audio, account IDs, IDFA/IDFV or automatic screen names. |
+| Turn sharing off under Settings → Privacy & Support → Share detailed analytics. Perform fresh actions, relaunch and repeat. | Verify collection remains off and no events from actions after withdrawal arrive. Already-uploaded events can remain visible. Inspect opted-in payloads for unexpected text, audio, account IDs, IDFA/IDFV or automatic screen names. |
 
 For per-event inspection, run an Xcode device build with a matching Firebase plist and the launch argument `-FIRDebugEnabled`. Use DebugView, then launch once with `-FIRDebugDisabled`. The regular Debug bundle has a different ID from Commerce. For TestFlight, install the distributed build normally and use GA4 Realtime, then processed reports. Check the actual `release_channel` on the onboarding and completion events. Record build, channel, test times, expected/observed counts, and any missing fields. A successful DebugView run alone does not verify TestFlight delivery. [Firebase DebugView](https://firebase.google.com/docs/analytics/debugview)
 

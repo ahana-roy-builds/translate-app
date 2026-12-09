@@ -62,11 +62,13 @@ final class ProductAnalytics: ObservableObject {
 
     @Published private(set) var isEnabled: Bool
     private(set) var consentRevision: Int
+    let basic: BasicUsageCounts?
     let isAvailable: Bool
     private let defaults: UserDefaults
     private let reporter: (any UsageReporting)?
 
-    init(defaults: UserDefaults, reporter: (any UsageReporting)?) {
+    init(defaults: UserDefaults, reporter: (any UsageReporting)?, basic: BasicUsageCounts? = nil) {
+        self.basic = basic
         self.defaults = defaults
         self.reporter = reporter
         isAvailable = reporter != nil

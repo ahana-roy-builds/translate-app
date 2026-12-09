@@ -56,6 +56,7 @@ struct LanguagePacksView: View {
             }
         }
         .navigationTitle("Language Packs")
+        .countedScreen(.packs)
         .accessibilityIdentifier("languagePacks.list")
         .task(id: pair) { await manager.checkIfNeeded(pair) }
         .task(id: manager.catalogRevision) { await manager.loadCatalogIfNeeded() }
@@ -432,6 +433,7 @@ private struct LanguageAssetDetailView: View {
             Text("Open iPhone Settings → Accessibility → Read & Speak → Voices. Choose the language and download a voice, then return to Speak Duet.")
         }
         .navigationTitle(language.displayName)
+        .countedScreen(.packs)
         .accessibilityIdentifier("languagePacks.detail.\(language.code)")
         .task(id: manager.catalogRevision) { await manager.loadCatalogIfNeeded() }
         .onDisappear {

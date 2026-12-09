@@ -31,6 +31,7 @@ struct ConversationTourView: View {
     let languageFrame: CGRect
     let microphoneFrame: CGRect
     let contentBottom: CGFloat
+    var isInitialTour = false
     let finish: (Bool) -> Void
     @EnvironmentObject private var analytics: ProductAnalytics
 
@@ -94,6 +95,7 @@ struct ConversationTourView: View {
             transaction.animation = nil
         }
         .ignoresSafeArea()
+        .countedScreen(.tour)
         .onAppear {
             analytics.record(.tourStarted)
             captionFocused = true
@@ -103,6 +105,7 @@ struct ConversationTourView: View {
     }
 
     private func complete(startConversation: Bool) {
+        if isInitialTour { analytics.basic?.milestone(.tourComplete) }
         analytics.record(.tourCompleted)
         finish(startConversation)
     }

@@ -45,6 +45,11 @@ final class AppContainer: ObservableObject {
         defaults = .standard
         subscription = SubscriptionManager(isEnabled: capabilities.subscriptionsEnabled)
 #endif
+        // SettingsStore writes its marker during initialization, including on older builds.
+        let freshInstall = defaults.object(forKey: "LocalLingo.AppSettings.v1") == nil &&
+            defaults.object(forKey: "SpeakDuet.Onboarding.v1") == nil &&
+            defaults.object(forKey: "SpeakDuet.UsageSharing.enabled") == nil
+        let basic = BasicUsageCounts.configured(defaults: defaults, freshInstall: freshInstall)
         let settings = SettingsStore(defaults: defaults, capabilities: capabilities)
         let access = TranslationAccessManager(subscription: subscription, isRequired: capabilities.translationAccessRequired,
                                               previewDefaults: defaults)
@@ -65,7 +70,7 @@ final class AppContainer: ObservableObject {
 #else
         reporter = capabilities.accountsEnabled ? FirebaseUsageReporter() : nil
 #endif
-        analytics = ProductAnalytics(defaults: defaults, reporter: reporter)
+        analytics = ProductAnalytics(defaults: defaults, reporter: reporter, basic: basic)
         subscription.analytics = analytics
         authentication = AuthenticationManager(isEnabled: capabilities.accountsEnabled)
         let network = NetworkStatus()

@@ -54,6 +54,7 @@ struct AccountView: View {
         }
         .disabled(authentication.isBusy)
         .navigationTitle("Account")
+        .countedScreen(.account)
         .manageSubscriptionsSheet(isPresented: $showManageSubscriptions)
         .sheet(isPresented: $confirmDelete) {
             NavigationStack {

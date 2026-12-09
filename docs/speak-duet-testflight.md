@@ -180,8 +180,9 @@ The provider rows below reflect earlier inspection of the pinned SDK bundles.
 | Source | Declared data | Linked | Declared purposes |
 | --- | --- | --- | --- |
 | Commerce account | Name, email address, user ID | Yes | App functionality |
-| Optional usage sharing | Device ID (Analytics app-instance ID), product interaction, coarse location | Yes, via installation | Analytics |
-| Optional usage sharing | Performance data (elapsed time ranges), other diagnostic data (failure outcomes), purchase history (checkout and possible automatic StoreKit events) | Yes, via installation | Analytics |
+| Detailed analytics (opt-in) | Device ID (Analytics app-instance ID), product interaction, coarse location | Yes, via installation | Analytics |
+| Detailed analytics (opt-in) | Performance data (elapsed time ranges), other diagnostic data (failure outcomes), purchase history (checkout and possible automatic StoreKit events) | Yes, via installation | Analytics |
+| Basic usage counts (when configured) | Product interaction | No persistent identifier in this counter; detailed GA4 collects linked product interaction | Analytics |
 | Google Sign-In 9.2.0 | Name, email address, phone number, coarse location | Yes | App functionality |
 | Google Sign-In 9.2.0 | User ID, other data types | Yes | App functionality and analytics |
 | Google Sign-In 9.2.0 | Device ID, other usage data | Yes | Analytics |

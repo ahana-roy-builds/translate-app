@@ -25,16 +25,25 @@ struct OnboardingFlowView: View {
                         .accessibilityLabel("Setup step \(step + 1) of 4")
                     switch step {
                     case 0:
-                        SpeakDuetLogo(height: 150)
+                        SpeakDuetLogo(height: analytics.basic?.available == true ? 96 : 150)
                             .frame(maxWidth: .infinity)
                         Text("Speak two languages. Have one conversation")
                             .font(dynamicTypeSize.isAccessibilitySize ? .title.bold() : .largeTitle.bold())
                         Text("Tap the mic once and take turns speaking. Speak Duet translates when you pause.")
                         Text("Your conversation stays on this iPhone.").foregroundStyle(.secondary)
+                        if let basic = analytics.basic, basic.available {
+                            BasicUsageToggle(counts: basic, identifier: "onboarding.basicCounts")
+                                .onScrollVisibilityChange { visible in
+                                    if visible { basic.welcomeNoticeSeen = true }
+                                }
+                        }
                         if analytics.isAvailable {
                             UsageSharingToggle(identifier: "onboarding.usageSharing") { analytics.onboardingStarted() }
                         }
-                        nextButton("Get started") { onboarding.progress.step = 1 }
+                        nextButton("Get started") {
+                            analytics.basic?.confirmWelcome()
+                            onboarding.progress.step = 1
+                        }
                     case 1:
                         Text("What language do you speak?").font(.largeTitle.bold())
                         Text("This will be your default. You can change it anytime in Settings.").foregroundStyle(.secondary)
@@ -142,6 +151,7 @@ struct OnboardingFlowView: View {
     private func finish(_ pair: LanguagePair, outcome: UsageOutcome) {
         guard step == 3, pair == selectedPair, !onboarding.isComplete else { return }
         guard onboarding.complete(settings: settings) else { return }
+        analytics.basic?.milestone(.ready)
         analytics.record(.onboardingCompleted, pair: pair, layout: outcome == .manual ? .manual : .faceToFace,
                          outcome: outcome)
         if outcome == .manual {

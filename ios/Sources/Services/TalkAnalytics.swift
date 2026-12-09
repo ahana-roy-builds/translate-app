@@ -19,6 +19,7 @@ final class TalkAnalyticsSession {
 
     private static let sessions = NSMapTable<NSUUID, TalkAnalyticsSession>.strongToWeakObjects()
     private weak var recorder: ProductAnalytics?
+    private let basic: BasicConversationCounts?
     private let revision: Int
     private var pair: LanguagePair?
     private var progress: TalkMilestones?
@@ -29,7 +30,9 @@ final class TalkAnalyticsSession {
 
     private init(_ conversation: ConversationRecord, origin: Origin, recorder: ProductAnalytics) {
         self.recorder = recorder
+        basic = BasicConversationCounts.open(conversation.id, origin: origin, counts: recorder.basic)
         revision = recorder.consentRevision
+        guard recorder.isEnabled else { return }
         if origin == .new {
             pair = conversation.languagePair
             progress = TalkMilestones(consentRevision: revision)
@@ -42,17 +45,19 @@ final class TalkAnalyticsSession {
     }
 
     static func open(_ conversation: ConversationRecord, origin: Origin, recorder: ProductAnalytics?) -> TalkAnalyticsSession? {
-        guard let recorder, recorder.isEnabled else { return nil }
+        guard let recorder, recorder.isEnabled || recorder.basic?.active == true else { return nil }
         let id = conversation.id as NSUUID
         let session: TalkAnalyticsSession
         if let existing = sessions.object(forKey: id),
-           existing.recorder === recorder, existing.revision == recorder.consentRevision {
+           existing.recorder === recorder, existing.revision == recorder.consentRevision,
+           existing.basic?.revision == (recorder.basic?.active == true ? recorder.basic?.revision : nil) {
             session = existing
         } else {
             session = TalkAnalyticsSession(conversation, origin: origin, recorder: recorder)
             sessions.setObject(session, forKey: id)
         }
         if origin == .history {
+            session.basic?.openedHistory()
             session.awaitingHistoryResume = true
             session.pair = nil
             session.unresolved.removeAll()
@@ -79,6 +84,7 @@ final class TalkAnalyticsSession {
     }
 
     func listening(layout: UsageLayout, at instant: ContinuousClock.Instant = .now) {
+        basic?.started()
         guard enabled else { return }
         resumeHistoryIfNeeded(layout: layout)
         guard progress != nil else { return }
@@ -89,11 +95,13 @@ final class TalkAnalyticsSession {
     }
 
     func unresolvedTurn(_ id: UUID) {
+        basic?.unresolved.insert(id)
         if enabled && progress != nil { unresolved.insert(id) }
     }
 
     func committed(_ id: UUID, speaker: SpeakerSide, layout: UsageLayout,
                    endpoint: ContinuousClock.Instant?, translatedAt: ContinuousClock.Instant = .now) {
+        basic?.committed(id, speaker: speaker)
         guard enabled, speakers[id] == nil else { return }
         // A committed typed turn can resume history without ever opening the mic.
         resumeHistoryIfNeeded(layout: layout)
@@ -114,6 +122,7 @@ final class TalkAnalyticsSession {
     }
 
     func corrected(_ id: UUID, speaker: SpeakerSide, layout: UsageLayout) {
+        basic?.corrected(id, speaker: speaker)
         guard enabled else { return }
         if unresolved.remove(id) != nil {
             // First translation of a live unresolved turn. Its original endpoint
@@ -144,4 +153,67 @@ final class TalkAnalyticsSession {
         record(.talkError, layout: layout, outcome: Self.failureOutcome(for: error, fallback: fallback))
     }
     func replayed(layout: UsageLayout) { record(.talkReplay, layout: layout) }
+}
+
+// Only live conversations need these local IDs to deduplicate corrections and layout hand-offs.
+// Nothing identifying a conversation or speaker goes into a CountPacket.
+@MainActor
+private final class BasicConversationCounts {
+    private static let sessions = NSMapTable<NSUUID, BasicConversationCounts>.strongToWeakObjects()
+    private weak var counts: BasicUsageCounts?
+    let revision: Int
+    private let fresh: Bool
+    private var didStart = false
+    private var didTranslateBoth = false
+    private var awaitingResume = false
+    private var speakers: [UUID: SpeakerSide] = [:]
+    var unresolved: Set<UUID> = []
+
+    init(counts: BasicUsageCounts, fresh: Bool) {
+        self.counts = counts
+        revision = counts.revision
+        self.fresh = fresh
+    }
+
+    static func open(_ id: UUID, origin: TalkAnalyticsSession.Origin, counts: BasicUsageCounts?) -> BasicConversationCounts? {
+        guard let counts, counts.active else { return nil }
+        if let existing = sessions.object(forKey: id as NSUUID), existing.counts === counts, existing.revision == counts.revision { return existing }
+        let result = BasicConversationCounts(counts: counts, fresh: origin == .new)
+        sessions.setObject(result, forKey: id as NSUUID)
+        return result
+    }
+
+    func openedHistory() { awaitingResume = true }
+
+    func started() {
+        guard let counts, counts.active, counts.revision == revision else { return }
+        if awaitingResume {
+            counts.countConversation(.historyResumed)
+            awaitingResume = false
+        }
+        if fresh && !didStart {
+            counts.countConversation(.started)
+            didStart = true
+        }
+    }
+
+    func committed(_ id: UUID, speaker: SpeakerSide) {
+        guard let counts, counts.active, counts.revision == revision else { return }
+        started()
+        guard fresh, speakers[id] == nil else { return }
+        if speakers.isEmpty {
+            counts.countConversation(.firstTranslation)
+            counts.milestone(.firstTranslation)
+        }
+        speakers[id] = speaker
+        if !didTranslateBoth && speakers.values.contains(speaker.other) {
+            counts.countConversation(.twoWay)
+            didTranslateBoth = true
+        }
+    }
+
+    func corrected(_ id: UUID, speaker: SpeakerSide) {
+        if unresolved.remove(id) != nil { committed(id, speaker: speaker) }
+        else if speakers[id] != nil { speakers[id] = speaker }
+    }
 }
