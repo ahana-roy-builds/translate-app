@@ -96,6 +96,25 @@ final class OnboardingJourneyTests: XCTestCase {
         attach(app, named: "Share QR code")
     }
 
+    func testPairModeOpensFromMainToolbarAndCanBeDismissed() {
+        let app = XCUIApplication()
+        app.launchArguments = ["SpeakDuet.UITests"]
+        app.launch()
+        for id in ["onboarding.continue", "onboarding.language.en-US", "onboarding.continue",
+                   "onboarding.language.es-ES", "onboarding.continue", "onboarding.finish", "tour.next", "tour.skip"] {
+            tap(id, in: app)
+        }
+        let pairMode = app.buttons["talk.pair-mode"]
+        XCTAssertTrue(pairMode.isHittable)
+        pairMode.tap()
+        XCTAssertTrue(app.navigationBars["Pair Mode"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["pair.offline-instructions"].exists)
+        XCTAssertTrue(app.buttons["Wait for a partner"].exists)
+        XCTAssertTrue(app.buttons["Find a partner"].exists)
+        app.navigationBars["Pair Mode"].buttons["Cancel"].tap()
+        XCTAssertTrue(pairMode.waitForExistence(timeout: 5))
+    }
+
     func testSubscriberCanChooseLanguagesAndVisitAccount() {
         let app = XCUIApplication()
         app.launchArguments = ["SpeakDuet.UITests", "SpeakDuet.UITests.subscribed", "SpeakDuet.UITests.needsDownload", "SpeakDuet.UITests.captureSetup"]

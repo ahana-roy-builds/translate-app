@@ -2,7 +2,7 @@ import AVFoundation
 import SwiftUI
 import Translation
 
-enum TalkDestination: Hashable { case manual, languagePacks, settings, shareApp, pairMode }
+enum TalkDestination: Hashable { case manual, languagePacks, settings, shareApp }
 
 struct AppNavigation {
     enum Tab { case talk, split, history }
@@ -44,6 +44,8 @@ struct RootView: View {
     @ObservedObject private var onboarding: OnboardingStore
     @ObservedObject private var access: TranslationAccessManager
     @ObservedObject private var continuous: ContinuousConversationCoordinator
+    @StateObject private var paired: NearbyConversation
+    @State private var showingPairSetup = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var navigation = AppNavigation()
     @State private var confirmedSetupNeeded = false
@@ -51,6 +53,7 @@ struct RootView: View {
 
     init(container: AppContainer) {
         _container = ObservedObject(wrappedValue: container)
+        _paired = StateObject(wrappedValue: NearbyConversation(language: container.settings.value.defaultLanguage, access: container.access))
         _settings = ObservedObject(wrappedValue: container.settings)
         _languagePacks = ObservedObject(wrappedValue: container.languagePacks)
         _onboarding = ObservedObject(wrappedValue: container.onboarding)
@@ -114,12 +117,27 @@ struct RootView: View {
                 analytics.record(.pairDownloadStarted, pair: update.pair)
             }
         }
-        .onChange(of: onboarding.isComplete && navigation.showsConversation && scenePhase == .active, initial: true) { _, active in
+        .onChange(of: onboarding.isComplete && navigation.showsConversation && !showingPairSetup && paired.remoteLanguage == nil && scenePhase == .active, initial: true) { _, active in
             continuous.handleSceneActivity(isActive: active)
         }
         .onChange(of: baseScreen, initial: true) { _, screen in container.analytics.basic?.showBase(screen) }
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .background { container.analytics.basic?.backgrounded() }
+        }
+        .sheet(isPresented: $showingPairSetup, onDismiss: {
+            if paired.remoteLanguage == nil { paired.disconnect() }
+        }) {
+            PairSetupView(pair: paired)
+        }
+        .onChange(of: paired.remoteLanguage) { _, language in
+            if language != nil {
+                navigation.talkPath = []
+                navigation.selection = .talk
+                showingPairSetup = false
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { paired.disconnect() }
         }
         .environment(\.basicUsageCounts, container.analytics.basic)
         .environmentObject(container.analytics)
@@ -175,14 +193,24 @@ struct RootView: View {
 
     private func talkStack(layout: ConversationLayout, path: Binding<[TalkDestination]>, viewportCenterY: CGFloat) -> some View {
         NavigationStack(path: path) {
-            ContinuousConversationView(
-                coordinator: continuous, settings: settings, subscription: container.subscription,
-                network: container.network, languagePacks: languagePacks, capabilities: container.capabilities,
-                layout: layout, viewportCenterY: viewportCenterY, confirmedSetupNeeded: $confirmedSetupNeeded,
-                isVisible: navigation.showsConversation && navigation.selection == (layout == .faceToFace ? .split : .talk),
-                openManualConversation: { path.wrappedValue.append(.manual) }
-            )
-            .environmentObject(onboarding)
+            Group {
+                if layout == .heldPhone && paired.remoteLanguage != nil {
+                    PairedConversationView(pair: paired)
+                } else {
+                    ContinuousConversationView(
+                        coordinator: continuous, settings: settings, subscription: container.subscription,
+                        network: container.network, languagePacks: languagePacks, capabilities: container.capabilities,
+                        layout: layout, viewportCenterY: viewportCenterY, confirmedSetupNeeded: $confirmedSetupNeeded,
+                        isVisible: navigation.showsConversation && navigation.selection == (layout == .faceToFace ? .split : .talk),
+                        openManualConversation: { path.wrappedValue.append(.manual) },
+                        openPairMode: {
+                            paired.language = settings.value.defaultLanguage
+                            showingPairSetup = true
+                        }
+                    )
+                    .environmentObject(onboarding)
+                }
+            }
             .navigationDestination(for: TalkDestination.self, destination: destination)
         }
     }
@@ -197,8 +225,6 @@ struct RootView: View {
             }
         case .languagePacks:
             LanguagePacksView(manager: languagePacks, settings: settings)
-        case .pairMode:
-            PairedConversationView(language: settings.value.defaultLanguage, access: access)
         case .shareApp:
             ShareSpeakDuetView()
         case .settings:

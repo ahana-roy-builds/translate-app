@@ -2,96 +2,122 @@ import AVFoundation
 @preconcurrency import MultipeerConnectivity
 import SwiftUI
 
-struct PairedConversationView: View {
-    @Environment(\.scenePhase) private var scenePhase
-    @StateObject private var pair: NearbyConversation
-
-    init(language: AppLanguage, access: TranslationAccessManager) {
-        _pair = StateObject(wrappedValue: NearbyConversation(language: language, access: access))
-    }
+struct PairSetupView: View {
+    @ObservedObject var pair: NearbyConversation
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        List {
-            Section("Your language") {
-                Picker("Speak and hear", selection: $pair.language) {
-                    ForEach(AppLanguage.conversationLanguages) { language in
-                        Text(language.nativeName).tag(language)
-                    }
-                }
-                .disabled(pair.isHosting || pair.isBrowsing || pair.peerName != nil)
-            }
-            Section("Nearby conversation") {
-                if let name = pair.peerName {
-                    LabeledContent("Connected to", value: name)
-                    if let language = pair.remoteLanguage {
-                        LabeledContent("Partner speaks and hears", value: language.nativeName)
-                    }
-                    Text(pair.status)
-                    Button(pair.isRecording ? "Stop and translate" : "Speak", systemImage: pair.isRecording ? "stop.circle" : "mic") {
-                        pair.toggleRecording()
-                    }
-                    .disabled(!pair.canSpeak)
-                    if pair.canSpeak && !pair.isRecording {
-                        Button("Pass turn") { pair.passTurn() }
-                    }
-                    Button("Disconnect", role: .destructive) { pair.disconnect() }
-                } else if pair.isHosting {
-                    if let code = pair.hostCode {
-                        LabeledContent("Your pairing code", value: code)
-                    }
-                    Text("On the other iPhone, tap Find a partner and select the matching code.")
-                    if pair.invitationPending {
-                        Text("A nearby iPhone requested to connect. Accept if your partner just selected your code.")
-                        Button("Accept connection") { pair.respondToInvitation(accept: true) }
-                        Button("Decline", role: .cancel) { pair.respondToInvitation(accept: false) }
-                    } else if pair.connecting {
-                        ProgressView("Connecting…")
-                    }
-                    Button("Stop waiting") { pair.disconnect() }
-                } else if pair.isBrowsing {
-                    if pair.connecting {
-                        ProgressView("Waiting for your partner to accept…")
-                    } else {
-                        Text(pair.nearby.isEmpty ? "Looking for nearby iPhones. Ask your partner to tap Wait for a partner." : "Select the code shown on your partner’s iPhone.")
-                        ForEach(pair.nearby.sorted { $0.value < $1.value }, id: \.key) { peer, code in
-                            Button("Pair with code \(code)") { pair.invite(peer) }
+        NavigationStack {
+            List {
+                Section("Your language") {
+                    Picker("Speak and hear", selection: $pair.language) {
+                        ForEach(AppLanguage.conversationLanguages) { language in
+                            Text(language.nativeName).tag(language)
                         }
                     }
-                    Button("Cancel search") { pair.disconnect() }
-                } else {
-                    Text("Prepare the language pair on both iPhones first. Pair Mode sends translated text to your partner. Audio plays through each iPhone’s current output.")
-                    Button("Wait for a partner", systemImage: "person.wave.2") { pair.host() }
-                    Button("Find a partner", systemImage: "magnifyingglass") { pair.browse() }
+                    .disabled(pair.isHosting || pair.isBrowsing || pair.peerName != nil)
                 }
-                if let error = pair.error { Text(error).foregroundStyle(.secondary) }
-            }
 
-            if let text = pair.receivedText {
-                Section("Translation for you") {
-                    Text(text)
-                    Button("Replay", systemImage: "speaker.wave.2") { pair.replay() }
-                        .disabled(!pair.canReplay)
+                Section("Nearby · Works offline") {
+                    if pair.peerName != nil {
+                        ProgressView("Confirming languages…")
+                    } else if pair.isHosting {
+                        if let code = pair.hostCode {
+                            LabeledContent("Your pairing code", value: code)
+                        }
+                        Text("On the other iPhone, tap Find a partner and select the matching code.")
+                        if pair.invitationPending {
+                            Text("Accept if your partner just selected your code.")
+                            Button("Accept connection") { pair.respondToInvitation(accept: true) }
+                            Button("Decline", role: .cancel) { pair.respondToInvitation(accept: false) }
+                        } else if pair.connecting {
+                            ProgressView("Connecting…")
+                        }
+                        Button("Stop waiting") { pair.disconnect() }
+                    } else if pair.isBrowsing {
+                        if pair.connecting {
+                            ProgressView("Waiting for your partner to accept…")
+                        } else {
+                            Text(pair.nearby.isEmpty ? "Ask your partner to tap Wait for a partner." : "Select the code shown on your partner’s iPhone.")
+                            ForEach(pair.nearby.sorted { $0.value < $1.value }, id: \.key) { peer, code in
+                                Button("Pair with code \(code)") { pair.invite(peer) }
+                            }
+                        }
+                        Button("Cancel search") { pair.disconnect() }
+                    } else {
+                        Text("No internet or shared Wi-Fi network needed. Keep both iPhones nearby with Wi-Fi and Bluetooth on. Download the language pair on both phones before going offline.")
+                            .accessibilityIdentifier("pair.offline-instructions")
+                        Button("Wait for a partner", systemImage: "person.wave.2") { pair.host() }
+                        Button("Find a partner", systemImage: "magnifyingglass") { pair.browse() }
+                    }
+                    if let error = pair.error { Text(error).foregroundStyle(.secondary) }
+                }
+
+                if pair.peerName == nil, let url = ShareSpeakDuetView.appStoreURL {
+                    Section {
+                        ShareLink(item: url) { Label("Invite to install Speak Duet", systemImage: "square.and.arrow.up") }
+                    } footer: {
+                        Text("During beta, your partner needs a Speak Duet TestFlight invitation.")
+                    }
                 }
             }
-
-            if pair.peerName == nil, let url = ShareSpeakDuetView.appStoreURL {
-                Section {
-                    ShareLink(item: url) { Label("Invite to install Speak Duet", systemImage: "square.and.arrow.up") }
-                } footer: {
-                    Text("Share the App Store link. During beta, your partner needs an invitation to Speak Duet in TestFlight.")
+            .navigationTitle("Pair Mode")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
                 }
             }
         }
-        .navigationTitle("Pair Mode")
-        .onDisappear { pair.disconnect() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .background { pair.disconnect() }
+    }
+}
+
+struct PairedConversationView: View {
+    @ObservedObject var pair: NearbyConversation
+
+    var body: some View {
+        List {
+            Section("Paired conversation") {
+                LabeledContent("You", value: pair.language.nativeName)
+                if let language = pair.remoteLanguage {
+                    LabeledContent("Partner", value: language.nativeName)
+                }
+                Text(pair.status)
+            }
+            Section("Translation for you") {
+                if let text = pair.receivedText {
+                    Text(text)
+                    Button("Replay", systemImage: "speaker.wave.2") { pair.replay() }
+                        .disabled(!pair.canReplay)
+                } else {
+                    Text("Your partner’s translation will appear here.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Section {
+                Button(pair.isRecording ? "Stop and translate" : "Speak", systemImage: pair.isRecording ? "stop.circle" : "mic") {
+                    pair.toggleRecording()
+                }
+                .disabled(!pair.canSpeak)
+                if pair.canSpeak && !pair.isRecording {
+                    Button("Pass turn") { pair.passTurn() }
+                }
+                if let error = pair.error { Text(error).foregroundStyle(.secondary) }
+            }
+        }
+        .navigationTitle("Side by Side")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarVisibility(.hidden, for: .tabBar)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Disconnect", role: .destructive) { pair.disconnect() }
+            }
         }
     }
 }
 
 @MainActor
-private final class NearbyConversation: NSObject, ObservableObject, MCSessionDelegate,
+final class NearbyConversation: NSObject, ObservableObject, MCSessionDelegate,
     MCNearbyServiceAdvertiserDelegate, MCNearbyServiceBrowserDelegate {
     static let service = "speak-duet"
     // The delegate hands off the reply to the main actor, where it is invoked once.
@@ -462,7 +488,7 @@ private final class NearbyConversation: NSObject, ObservableObject, MCSessionDel
         Task { @MainActor [weak self] in
             guard let self, advertiser.map(ObjectIdentifier.init) == id || browser.map(ObjectIdentifier.init) == id else { return }
             disconnect()
-            error = "Nearby discovery couldn’t start. Check Wi-Fi and allow Local Network access for Speak Duet in Settings."
+            error = "Nearby discovery couldn’t start. Turn on Wi-Fi and Bluetooth on both iPhones and allow Local Network access for Speak Duet in Settings."
         }
     }
 

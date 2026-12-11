@@ -138,6 +138,7 @@ struct ContinuousConversationView: View {
     @Binding var confirmedSetupNeeded: Bool
     let isVisible: Bool
     let openManualConversation: () -> Void
+    let openPairMode: () -> Void
     @EnvironmentObject private var onboarding: OnboardingStore
     @State private var downloadPrompt: LanguagePair?
     @State private var confirmedDownload: LanguagePair?
@@ -201,6 +202,14 @@ struct ContinuousConversationView: View {
         .navigationTitle("Speak Duet")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button(action: openPairMode) {
+                    Image(systemName: "iphone.gen3.radiowaves.left.and.right")
+                }
+                .accessibilityLabel("Pair Mode")
+                .accessibilityIdentifier("talk.pair-mode")
+                .disabled(coordinator.isSessionActive)
+            }
             if usesToolbarLanguagePicker && !isFocusedOnConversation {
                 ToolbarItem(placement: .topBarLeading) {
                     languageHeader.frame(width: 260)
@@ -840,9 +849,6 @@ struct ContinuousConversationView: View {
                 } label: {
                     Label("Privacy & Safety", systemImage: "hand.raised")
                 }
-            }
-            NavigationLink(value: TalkDestination.pairMode) {
-                Label("Pair Mode", systemImage: "iphone.gen3.radiowaves.left.and.right")
             }
             ShareSpeakDuetMenuItem()
             NavigationLink(value: TalkDestination.settings) {
