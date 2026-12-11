@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct HistoryView: View {
     @ObservedObject var store: HistoryStore
@@ -67,6 +68,16 @@ struct HistoryView: View {
                 } label: {
                     HistoryRow(conversation: conversation)
                 }
+                .contextMenu {
+                    Button {
+                        UIPasteboard.general.string = store.exportText(conversation)
+                    } label: {
+                        Label("Copy conversation", systemImage: "doc.on.doc")
+                    }
+                    ShareLink(item: store.exportText(conversation)) {
+                        Label("Export to Notes…", systemImage: "note.text")
+                    }
+                }
                 .swipeActions {
                     Button("Delete", role: .destructive) {
                         Task { await store.delete(conversation) }
@@ -127,7 +138,7 @@ private struct HistoryRow: View {
 
     private var updatedLabel: some View {
         Label {
-            Text(conversation.updatedAt, style: .relative)
+            Text(conversation.updatedAt, format: .dateTime.month(.abbreviated).day().year().hour().minute())
         } icon: {
             Image(systemName: "clock")
         }

@@ -42,6 +42,20 @@ final class SubscriptionManager: ObservableObject, SubscriptionEntitlementObserv
     var entitlementUpdates: AnyPublisher<ProEntitlement, Never> { $entitlement.eraseToAnyPublisher() }
     let isEnabled: Bool
 
+    func mostRecentPurchasedPlanID() async -> Product.ID? {
+        guard isEnabled else { return nil }
+        var latestPurchase: Transaction?
+        for productID in Self.productIDs {
+            guard case let .verified(transaction)? = await Transaction.latest(for: productID),
+                  transaction.ownershipType == .purchased,
+                  transaction.revocationDate == nil else { continue }
+            if transaction.purchaseDate > (latestPurchase?.purchaseDate ?? .distantPast) {
+                latestPurchase = transaction
+            }
+        }
+        return latestPurchase?.productID
+    }
+
     private var updatesTask: Task<Void, Never>?
     private var storefrontTask: Task<Void, Never>?
     private let operationGate = SubscriptionOperationGate()

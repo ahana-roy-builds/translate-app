@@ -15,7 +15,6 @@ struct SettingsView: View {
     @State private var confirmDeleteAll = false
     @State private var showOnlineConsent = false
     @State private var pendingRoute: RoutingPreference?
-    @State private var showManageSubscriptions = false
     @State private var confirmRemoveDevice = false
     @State private var confirmReplaceOldestDevice = false
     @State private var isRemovingDevice = false
@@ -152,12 +151,10 @@ struct SettingsView: View {
                     if subscription.hasPro {
                         Label("Subscription active", systemImage: "checkmark.seal.fill")
                             .foregroundStyle(TranslatorTheme.accent)
-                    } else {
-                        Button("View subscription") { showPaywall = true }
                     }
+                    Button("Manage subscription") { showPaywall = true }
                     Button("Restore purchases") { Task { await subscription.restore() } }
                         .disabled(subscription.loadingState != .idle)
-                    Button("Manage subscription") { showManageSubscriptions = true }
                     if subscription.hasPro && capabilities.onlineFeaturesEnabled {
                         Button("Remove this iPhone from Pro devices", role: .destructive) { confirmRemoveDevice = true }
                             .disabled(isRemovingDevice || isReplacingDevice)
@@ -199,8 +196,9 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .tint(TranslatorTheme.accent)
         .task(id: settings.value.pair) { await languagePacks.checkIfNeeded(settings.value.pair) }
-        .sheet(isPresented: $showPaywall) { SpeakDuetSubscriptionView(subscription: subscription, access: access) }
-        .manageSubscriptionsSheet(isPresented: $showManageSubscriptions)
+        .sheet(isPresented: $showPaywall) {
+            SpeakDuetSubscriptionView(subscription: subscription, access: access, managesSubscription: true)
+        }
         .alert("Delete all history?", isPresented: $confirmDeleteAll) {
             Button("Delete all", role: .destructive) { Task { await history.deleteAll() } }
             Button("Cancel", role: .cancel) {}

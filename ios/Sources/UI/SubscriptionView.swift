@@ -4,9 +4,12 @@ import SwiftUI
 struct SpeakDuetSubscriptionView: View {
     @ObservedObject var subscription: SubscriptionManager
     @ObservedObject var access: TranslationAccessManager
+    var managesSubscription = false
     @Environment(\.dismiss) private var dismiss
     @State private var storeReloadID = UUID()
     @State private var selectedPlanID: Product.ID?
+    @State private var previousPlanID: Product.ID?
+    @State private var showAppleSubscriptions = false
 
     var body: some View {
         NavigationStack {
@@ -20,10 +23,20 @@ struct SpeakDuetSubscriptionView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                if managesSubscription {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button("Apple Billing") { showAppleSubscriptions = true }
+                            .accessibilityHint("Manage or cancel your subscription in the App Store.")
+                    }
+                }
             }
+            .manageSubscriptionsSheet(isPresented: $showAppleSubscriptions)
         }
         .tint(TranslatorTheme.accent)
         .task {
+            if managesSubscription {
+                previousPlanID = await subscription.mostRecentPurchasedPlanID()
+            }
             if subscription.products.isEmpty && subscription.loadingState == .idle {
                 await subscription.refresh()
             }
@@ -90,7 +103,10 @@ struct SpeakDuetSubscriptionView: View {
             header
         }
         .id(storeReloadID)
-        .subscriptionStoreControlStyle(SpeakDuetPlanPicker(selectedID: $selectedPlanID))
+        .subscriptionStoreControlStyle(SpeakDuetPlanPicker(
+            selectedID: $selectedPlanID,
+            preferredID: managesSubscription ? subscription.entitlement.productID ?? previousPlanID : nil
+        ))
         .subscriptionStoreButtonLabel(.multiline)
         .storeButton(.hidden, for: .cancellation)
         .storeButton(.visible, for: .restorePurchases)
@@ -115,12 +131,14 @@ struct SpeakDuetSubscriptionView: View {
 
 struct SpeakDuetPlanPicker: SubscriptionStoreControlStyle {
     @Binding var selectedID: Product.ID?
+    var preferredID: Product.ID? = nil
 
     func makeBody(configuration: Configuration) -> some View {
         let options = configuration.options
         let currentID = configuration.autoRenewPreference?.id
         let selection = Binding<Configuration.Option?> {
             options.first { $0.id == selectedID }
+                ?? options.first { $0.id == preferredID }
                 ?? options.first { $0.id == currentID }
                 ?? options.first { $0.subscriptionPeriod?.unit == .year }
                 ?? options.first
