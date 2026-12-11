@@ -5,7 +5,6 @@ import SwiftUI
 struct PairedConversationView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var pair: NearbyConversation
-    @State private var browsing = false
 
     init(language: AppLanguage, access: TranslationAccessManager) {
         _pair = StateObject(wrappedValue: NearbyConversation(language: language, access: access))
@@ -19,7 +18,7 @@ struct PairedConversationView: View {
                         Text(language.nativeName).tag(language)
                     }
                 }
-                .disabled(pair.isHosting || browsing || pair.peerName != nil)
+                .disabled(pair.isHosting || pair.isBrowsing || pair.peerName != nil)
             }
             Section("Nearby conversation") {
                 if let name = pair.peerName {
@@ -37,15 +36,32 @@ struct PairedConversationView: View {
                     }
                     Button("Disconnect", role: .destructive) { pair.disconnect() }
                 } else if pair.isHosting {
-                    Text("Ask your partner to open Pair Mode and tap Find a partner. Accept their invitation on this iPhone.")
+                    if let code = pair.hostCode {
+                        LabeledContent("Your pairing code", value: code)
+                    }
+                    Text("On the other iPhone, tap Find a partner and select the matching code.")
+                    if pair.invitationPending {
+                        Text("A nearby iPhone requested to connect. Accept if your partner just selected your code.")
+                        Button("Accept connection") { pair.respondToInvitation(accept: true) }
+                        Button("Decline", role: .cancel) { pair.respondToInvitation(accept: false) }
+                    } else if pair.connecting {
+                        ProgressView("Connecting…")
+                    }
                     Button("Stop waiting") { pair.disconnect() }
+                } else if pair.isBrowsing {
+                    if pair.connecting {
+                        ProgressView("Waiting for your partner to accept…")
+                    } else {
+                        Text(pair.nearby.isEmpty ? "Looking for nearby iPhones. Ask your partner to tap Wait for a partner." : "Select the code shown on your partner’s iPhone.")
+                        ForEach(pair.nearby.sorted { $0.value < $1.value }, id: \.key) { peer, code in
+                            Button("Pair with code \(code)") { pair.invite(peer) }
+                        }
+                    }
+                    Button("Cancel search") { pair.disconnect() }
                 } else {
                     Text("Prepare the language pair on both iPhones first. Pair Mode sends translated text to your partner. Audio plays through each iPhone’s current output.")
                     Button("Wait for a partner", systemImage: "person.wave.2") { pair.host() }
-                    Button("Find a partner", systemImage: "magnifyingglass") {
-                        pair.prepareToBrowse()
-                        browsing = true
-                    }
+                    Button("Find a partner", systemImage: "magnifyingglass") { pair.browse() }
                 }
                 if let error = pair.error { Text(error).foregroundStyle(.secondary) }
             }
@@ -67,48 +83,22 @@ struct PairedConversationView: View {
             }
         }
         .navigationTitle("Pair Mode")
-        .sheet(isPresented: $browsing, onDismiss: pair.browserDismissed) {
-            NearbyPartnerBrowser(session: pair.session) {
-                browsing = false
-            }
-        }
         .onDisappear { pair.disconnect() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background {
-                browsing = false
-                pair.disconnect()
-            }
+            if phase == .background { pair.disconnect() }
         }
-    }
-}
-
-private struct NearbyPartnerBrowser: UIViewControllerRepresentable {
-    let session: MCSession
-    let dismiss: () -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(dismiss: dismiss) }
-
-    func makeUIViewController(context: Context) -> MCBrowserViewController {
-        let controller = MCBrowserViewController(serviceType: NearbyConversation.service, session: session)
-        controller.maximumNumberOfPeers = 2
-        controller.delegate = context.coordinator
-        return controller
-    }
-
-    func updateUIViewController(_ controller: MCBrowserViewController, context: Context) {}
-
-    final class Coordinator: NSObject, MCBrowserViewControllerDelegate {
-        let dismiss: () -> Void
-
-        init(dismiss: @escaping () -> Void) { self.dismiss = dismiss }
-        func browserViewControllerDidFinish(_ browserViewController: MCBrowserViewController) { dismiss() }
-        func browserViewControllerWasCancelled(_ browserViewController: MCBrowserViewController) { dismiss() }
     }
 }
 
 @MainActor
-private final class NearbyConversation: NSObject, ObservableObject, MCSessionDelegate {
+private final class NearbyConversation: NSObject, ObservableObject, MCSessionDelegate,
+    MCNearbyServiceAdvertiserDelegate, MCNearbyServiceBrowserDelegate {
     static let service = "speak-duet"
+    // The delegate hands off the reply to the main actor, where it is invoked once.
+    private struct InvitationReply: @unchecked Sendable {
+        let handler: (Bool, MCSession?) -> Void
+    }
+
     private enum Message: Codable {
         case language(AppLanguage)
         case translation(String, AppLanguage)
@@ -119,6 +109,11 @@ private final class NearbyConversation: NSObject, ObservableObject, MCSessionDel
     @Published private(set) var remoteLanguage: AppLanguage?
     @Published private(set) var peerName: String?
     @Published private(set) var isHosting = false
+    @Published private(set) var isBrowsing = false
+    @Published private(set) var connecting = false
+    @Published private(set) var invitationPending = false
+    @Published private(set) var hostCode: String?
+    @Published private(set) var nearby: [MCPeerID: String] = [:]
     @Published private(set) var isRecording = false
     @Published private(set) var receivedText: String?
     @Published private(set) var error: String?
@@ -126,7 +121,10 @@ private final class NearbyConversation: NSObject, ObservableObject, MCSessionDel
     @Published private var isBusy = false
 
     private(set) var session: MCSession
-    private var advertiser: MCAdvertiserAssistant?
+    private var advertiser: MCNearbyServiceAdvertiser?
+    private var browser: MCNearbyServiceBrowser?
+    private var invitation: ((Bool, MCSession?) -> Void)?
+    private var connectionTimeout: Task<Void, Never>?
     private var task: Task<Void, Never>?
     private var generation = UUID()
     private var preview = false
@@ -169,18 +167,56 @@ private final class NearbyConversation: NSObject, ObservableObject, MCSessionDel
     func host() {
         disconnect()
         isHosting = true
-        let assistant = MCAdvertiserAssistant(serviceType: Self.service, discoveryInfo: nil, session: session)
-        advertiser = assistant
-        assistant.start()
+        let code = String(Int.random(in: 100_000...999_999))
+        hostCode = code
+        let advertiser = MCNearbyServiceAdvertiser(
+            peer: session.myPeerID, discoveryInfo: ["code": code], serviceType: Self.service
+        )
+        self.advertiser = advertiser
+        advertiser.delegate = self
+        advertiser.startAdvertisingPeer()
     }
 
-    func prepareToBrowse() { disconnect() }
+    func browse() {
+        disconnect()
+        isBrowsing = true
+        let browser = MCNearbyServiceBrowser(peer: session.myPeerID, serviceType: Self.service)
+        self.browser = browser
+        browser.delegate = self
+        browser.startBrowsingForPeers()
+    }
 
-    func browserDismissed() {
-        if let peer = session.connectedPeers.first {
-            connected(name: peer.displayName)
-        } else {
+    func invite(_ peer: MCPeerID) {
+        guard let browser, let code = nearby[peer], !connecting else { return }
+        error = nil
+        connecting = true
+        browser.invitePeer(peer, to: session, withContext: Data(code.utf8), timeout: 30)
+        startConnectionTimeout()
+    }
+
+    func respondToInvitation(accept: Bool) {
+        guard let invitation else { return }
+        self.invitation = nil
+        invitationPending = false
+        connecting = accept
+        invitation(accept, accept ? session : nil)
+        if accept { startConnectionTimeout() }
+        else { connectionTimeout?.cancel() }
+    }
+
+    private func startConnectionTimeout() {
+        connectionTimeout?.cancel()
+        connectionTimeout = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            guard let self else { return }
+            if invitationPending {
+                respondToInvitation(accept: false)
+                error = "The invitation expired. Ask your partner to select your code again."
+                return
+            }
+            guard connecting else { return }
             disconnect()
+            error = "The connection timed out. Keep Pair Mode open on both iPhones and try again."
         }
     }
 
@@ -192,8 +228,12 @@ private final class NearbyConversation: NSObject, ObservableObject, MCSessionDel
         speech.cancel()
         translation.cancel()
         playback.cancel()
-        advertiser?.stop()
+        advertiser?.stopAdvertisingPeer()
         advertiser = nil
+        browser?.stopBrowsingForPeers()
+        browser = nil
+        connectionTimeout?.cancel()
+        connectionTimeout = nil
         session.delegate = nil
         session.disconnect()
         session = Self.makeSession()
@@ -201,7 +241,14 @@ private final class NearbyConversation: NSObject, ObservableObject, MCSessionDel
         peerName = nil
         remoteLanguage = nil
         receivedText = nil
+        invitation?(false, nil)
+        invitation = nil
+        invitationPending = false
+        connecting = false
+        hostCode = nil
+        nearby = [:]
         isHosting = false
+        isBrowsing = false
         isRecording = false
         isMyTurn = false
         isBusy = false
@@ -321,11 +368,18 @@ private final class NearbyConversation: NSObject, ObservableObject, MCSessionDel
 
     private func connected(name: String) {
         guard peerName == nil else { return }
-        advertiser?.stop()
+        advertiser?.stopAdvertisingPeer()
         advertiser = nil
+        browser?.stopBrowsingForPeers()
+        browser = nil
+        connectionTimeout?.cancel()
+        connectionTimeout = nil
         peerName = name
         isMyTurn = isHosting
         isHosting = false
+        isBrowsing = false
+        connecting = false
+        nearby = [:]
         do { try send(.language(language)) }
         catch { disconnect(); self.error = "Could not exchange languages. Pair again." }
     }
@@ -359,6 +413,59 @@ private final class NearbyConversation: NSObject, ObservableObject, MCSessionDel
         }
     }
 
+    nonisolated func advertiser(
+        _ advertiser: MCNearbyServiceAdvertiser, didReceiveInvitationFromPeer peerID: MCPeerID,
+        withContext context: Data?, invitationHandler: @escaping (Bool, MCSession?) -> Void
+    ) {
+        let advertiserID = ObjectIdentifier(advertiser)
+        let code = context.flatMap { String(data: $0, encoding: .utf8) }
+        let reply = InvitationReply(handler: invitationHandler)
+        Task { @MainActor [weak self] in
+            guard let self, self.advertiser.map(ObjectIdentifier.init) == advertiserID,
+                  let code, code == hostCode, !connecting, invitation == nil else {
+                reply.handler(false, nil)
+                return
+            }
+            invitation = reply.handler
+            invitationPending = true
+            startConnectionTimeout()
+        }
+    }
+
+    nonisolated func advertiser(_ advertiser: MCNearbyServiceAdvertiser, didNotStartAdvertisingPeer error: Error) {
+        discoveryFailed(id: ObjectIdentifier(advertiser))
+    }
+
+    nonisolated func browser(_ browser: MCNearbyServiceBrowser, foundPeer peerID: MCPeerID, withDiscoveryInfo info: [String: String]?) {
+        let browserID = ObjectIdentifier(browser)
+        guard let code = info?["code"], code.utf8.count == 6,
+              code.utf8.allSatisfy({ (48...57).contains($0) }) else { return }
+        Task { @MainActor [weak self] in
+            guard let self, self.browser.map(ObjectIdentifier.init) == browserID else { return }
+            nearby[peerID] = code
+        }
+    }
+
+    nonisolated func browser(_ browser: MCNearbyServiceBrowser, lostPeer peerID: MCPeerID) {
+        let browserID = ObjectIdentifier(browser)
+        Task { @MainActor [weak self] in
+            guard let self, self.browser.map(ObjectIdentifier.init) == browserID else { return }
+            nearby.removeValue(forKey: peerID)
+        }
+    }
+
+    nonisolated func browser(_ browser: MCNearbyServiceBrowser, didNotStartBrowsingForPeers error: Error) {
+        discoveryFailed(id: ObjectIdentifier(browser))
+    }
+
+    private nonisolated func discoveryFailed(id: ObjectIdentifier) {
+        Task { @MainActor [weak self] in
+            guard let self, advertiser.map(ObjectIdentifier.init) == id || browser.map(ObjectIdentifier.init) == id else { return }
+            disconnect()
+            error = "Nearby discovery couldn’t start. Check Wi-Fi and allow Local Network access for Speak Duet in Settings."
+        }
+    }
+
     nonisolated func session(_ session: MCSession, peer peerID: MCPeerID, didChange state: MCSessionState) {
         let sessionID = ObjectIdentifier(session)
         let name = peerID.displayName
@@ -371,9 +478,10 @@ private final class NearbyConversation: NSObject, ObservableObject, MCSessionDel
                 } else {
                     connected(name: name)
                 }
-            } else if state == .notConnected, peerName != nil {
+            } else if state == .notConnected, peerName != nil || connecting {
+                let wasConnected = peerName != nil
                 disconnect()
-                error = "Your partner disconnected."
+                error = wasConnected ? "Your partner disconnected." : "The connection was declined or couldn’t be established. Try again."
             }
         }
     }
