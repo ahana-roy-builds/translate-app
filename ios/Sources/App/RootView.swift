@@ -129,6 +129,13 @@ struct RootView: View {
         }) {
             PairSetupView(pair: paired)
         }
+        #if DEBUG
+        .onChange(of: onboarding.isComplete, initial: true) { _, complete in
+            if complete && ProcessInfo.processInfo.arguments.contains("SpeakDuet.UITests.pairedScreenshot") {
+                paired.installScreenshotFixture()
+            }
+        }
+        #endif
         .onChange(of: paired.remoteLanguage) { _, language in
             if language != nil {
                 navigation.talkPath = []
@@ -195,7 +202,7 @@ struct RootView: View {
         NavigationStack(path: path) {
             Group {
                 if layout == .heldPhone && paired.remoteLanguage != nil {
-                    PairedConversationView(pair: paired)
+                    PairedConversationView(pair: paired, openPairMode: { showingPairSetup = true })
                 } else {
                     ContinuousConversationView(
                         coordinator: continuous, settings: settings, subscription: container.subscription,

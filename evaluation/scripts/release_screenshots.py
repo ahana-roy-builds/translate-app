@@ -18,6 +18,7 @@ FIXTURE = "LocalLingoTests/ContinuousTranscriptPresentationTests/testWaveRibbonE
 SUITES = {
     "journeys": [FIXTURE] + [UI + name for name in (
         "testDownloadAndReleaseHindiFromDetails", "testManualOnlyPairOpensManualConversation",
+        "testPairModeOpensFromMainToolbarAndCanBeDismissed", "testPairedScreenshotShowsBothTextsAndDisconnects",
         "testMissingLanguagesKeepTalkVisibleUntilSetupIsRequested",
         "testOpenSavedConversationInEachLayoutAndEndWithOriginalDefaults",
         "testShareAppShowsQRCodeAndShareLinkFromConversationMenu",
@@ -34,6 +35,8 @@ SECTIONS = {
     "Conversation": ["Wave ribbon ready", "Speak Duet Talk", "Focused Face to Face", "Paused Face to Face",
                      "Paused Face to Face with clear prompt", "Face to Face landscape", "Focused Side by Side",
                      "Paused Side by Side", "Manual conversation"],
+    "Pair Mode": ["Pair Mode setup", "Paired Side by Side transcript", "Pair Mode connected controls",
+                  "Side by Side after disconnect"],
     "Translation states": ["First words", "Waiting for translation", "First translation", "Spoken translation playback",
                            "Partner replies", "Relay conversation history", "Long reply at accessibility size"],
     "History": ["History before saving a conversation", "Saved conversations", "Resumed Face to Face", "Resumed Side by Side"],

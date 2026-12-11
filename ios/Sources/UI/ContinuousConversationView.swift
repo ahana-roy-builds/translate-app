@@ -203,12 +203,8 @@ struct ContinuousConversationView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button(action: openPairMode) {
-                    Image(systemName: "iphone.gen3.radiowaves.left.and.right")
-                }
-                .accessibilityLabel("Pair Mode")
-                .accessibilityIdentifier("talk.pair-mode")
-                .disabled(coordinator.isSessionActive)
+                PairModeToolbarButton(action: openPairMode)
+                    .disabled(coordinator.isSessionActive)
             }
             if usesToolbarLanguagePicker && !isFocusedOnConversation {
                 ToolbarItem(placement: .topBarLeading) {
