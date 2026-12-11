@@ -56,6 +56,7 @@ struct LanguagePacksView: View {
             }
         }
         .navigationTitle("Language Packs")
+        .countedScreen(.packs)
         .accessibilityIdentifier("languagePacks.list")
         .task(id: pair) { await manager.checkIfNeeded(pair) }
         .task(id: manager.catalogRevision) { await manager.loadCatalogIfNeeded() }
@@ -341,11 +342,15 @@ private struct LanguageAssetDetailView: View {
                     Button {
                         manager.downloadListen(for: language, protecting: settings.value.pair)
                     } label: {
-                        LabeledContent("Listen recognition") {
+                        HStack {
+                            Text("Listen recognition").foregroundStyle(.primary)
+                            Spacer()
                             Label("Download", systemImage: "arrow.down.circle")
                                 .foregroundStyle(TranslatorTheme.accent)
                         }
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
                     .disabled(manager.isWorking)
                     .accessibilityLabel("Download listening model")
                     .accessibilityIdentifier("languagePacks.downloadListen")
@@ -428,6 +433,7 @@ private struct LanguageAssetDetailView: View {
             Text("Open iPhone Settings → Accessibility → Read & Speak → Voices. Choose the language and download a voice, then return to Speak Duet.")
         }
         .navigationTitle(language.displayName)
+        .countedScreen(.packs)
         .accessibilityIdentifier("languagePacks.detail.\(language.code)")
         .task(id: manager.catalogRevision) { await manager.loadCatalogIfNeeded() }
         .onDisappear {

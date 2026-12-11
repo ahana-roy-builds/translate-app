@@ -4,6 +4,8 @@ struct ConversationView: View {
     @ObservedObject var orchestrator: ConversationOrchestrator
     @ObservedObject var settings: SettingsStore
     let capabilities: AppCapabilities
+    let continuing: ConversationRecord?
+    let onReturn: (ConversationRecord) -> Void
     @Environment(\.scenePhase) private var scenePhase
     @State private var typedText = ""
     @State private var typedSpeaker: SpeakerSide = .traveler
@@ -42,9 +44,12 @@ struct ConversationView: View {
         .accessibilityIdentifier("manualConversation")
         .onAppear {
             orchestrator.handleSceneActivity(isActive: scenePhase == .active)
-            orchestrator.configure()
+            orchestrator.configure(continuing: continuing)
         }
-        .onDisappear { orchestrator.endSession() }
+        .onDisappear {
+            if let updated = orchestrator.record, updated.id == continuing?.id { onReturn(updated) }
+            orchestrator.endSession()
+        }
         .onChange(of: orchestrator.state) { _, _ in statusFocused = true }
         .onChange(of: scenePhase) { _, phase in
             orchestrator.handleSceneActivity(isActive: phase == .active)
@@ -110,6 +115,7 @@ struct ConversationView: View {
             }
             .padding(.horizontal)
         }
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
     }
 
     private var partial: some View {
@@ -122,8 +128,8 @@ struct ConversationView: View {
             if case let .failed(message, _) = orchestrator.state { Text(message).font(.caption).foregroundStyle(.red).multilineTextAlignment(.center) }
             Text(stateLabel).font(.caption).foregroundStyle(.secondary).accessibilityFocused($statusFocused)
             HStack(spacing: 28) {
-                MicrophoneButton(language: settings.value.pair.traveler, side: .traveler, state: orchestrator.state) { orchestrator.microphoneTapped(for: .traveler) }
-                MicrophoneButton(language: settings.value.pair.local, side: .local, state: orchestrator.state) { orchestrator.microphoneTapped(for: .local) }
+                MicrophoneButton(language: orchestrator.pair.traveler, side: .traveler, state: orchestrator.state) { orchestrator.microphoneTapped(for: .traveler) }
+                MicrophoneButton(language: orchestrator.pair.local, side: .local, state: orchestrator.state) { orchestrator.microphoneTapped(for: .local) }
             }
             Button("Type or use a repair phrase", systemImage: "keyboard") { showTypedInput = true }
                 .font(.caption)
@@ -136,7 +142,7 @@ struct ConversationView: View {
     private var stateLabel: String {
         switch orchestrator.state {
         case .notReady: "Preparing"
-        case let .ready(side): "Ready for \(settings.value.pair.source(for: side).displayName)"
+        case let .ready(side): "Ready for \(orchestrator.pair.source(for: side).displayName)"
         case .preparing: "Preparing speech and translation"
         case .listening: "Listening — tap again to finish"
         case .finalizing: "Finishing speech"
@@ -152,14 +158,14 @@ struct ConversationView: View {
         NavigationStack {
             Form {
                 Picker("Speaker", selection: $typedSpeaker) {
-                    Text(settings.value.pair.traveler.displayName).tag(SpeakerSide.traveler)
-                    Text(settings.value.pair.local.displayName).tag(SpeakerSide.local)
+                    Text(orchestrator.pair.traveler.displayName).tag(SpeakerSide.traveler)
+                    Text(orchestrator.pair.local.displayName).tag(SpeakerSide.local)
                 }.pickerStyle(.segmented)
                 TextField("Type a phrase", text: typedTextBinding, axis: .vertical).lineLimit(3...8)
                 Text("Up to \(TurnTextPolicy.maximumUTF8Bytes) UTF-8 bytes")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                if settings.value.pair.source(for: typedSpeaker) == .englishUS {
+                if orchestrator.pair.source(for: typedSpeaker) == .englishUS {
                     Section("Repair phrases") {
                         ForEach(repairPhrases, id: \.self) { phrase in
                             Button(phrase) { typedText = phrase }

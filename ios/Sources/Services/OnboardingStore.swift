@@ -10,6 +10,10 @@ final class OnboardingStore: ObservableObject {
     struct Progress: Codable, Equatable {
         var completedVersion = 0
         var tourPending: Bool?
+        var basicSharing: Bool?
+        var advancedSharing: Bool?
+        var preparationOutcome: UsageOutcome?
+        var disableAutoSpeak: Bool?
         var step = 0
         var defaultLanguage: AppLanguage?
         var partnerLanguage: AppLanguage?
@@ -22,7 +26,7 @@ final class OnboardingStore: ObservableObject {
         self.defaults = defaults
         progress = defaults.data(forKey: key)
             .flatMap { try? JSONDecoder().decode(Progress.self, from: $0) } ?? Progress()
-        progress.step = min(max(progress.step, 0), 3)
+        progress.step = min(max(progress.step, 0), progress.preparationOutcome == nil ? 3 : 4)
     }
 
     func complete(settings: SettingsStore) -> Bool {

@@ -4,6 +4,23 @@ import XCTest
 
 @MainActor
 final class OnboardingTests: XCTestCase {
+    func testLayoutTracksOnlyTheSelectedConversationDestination() {
+        var navigation = AppNavigation()
+        XCTAssertEqual(navigation.visibleLayout, .faceToFace)
+        navigation.talkPath = [.manual]
+        XCTAssertEqual(navigation.visibleLayout, .faceToFace)
+        navigation.selection = .talk
+        XCTAssertEqual(navigation.visibleLayout, .manual)
+        navigation.talkPath = []
+        XCTAssertEqual(navigation.visibleLayout, .sideBySide)
+        navigation.talkPath = [.settings]
+        XCTAssertNil(navigation.visibleLayout)
+        navigation.selection = .history
+        XCTAssertNil(navigation.visibleLayout)
+        navigation.selection = .split
+        XCTAssertEqual(navigation.visibleLayout, .faceToFace)
+    }
+
     func testLanguageSelectionIsExplicitAndProgressSurvivesRelaunch() throws {
         let suite = "OnboardingTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

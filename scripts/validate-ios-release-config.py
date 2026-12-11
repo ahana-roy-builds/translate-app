@@ -61,6 +61,28 @@ ACCOUNT_COLLECTED_DATA_TYPES = {
     "NSPrivacyCollectedDataTypeName", "NSPrivacyCollectedDataTypeEmailAddress",
     "NSPrivacyCollectedDataTypeUserID",
 }
+ANALYTICS_COLLECTED_DATA_TYPES = {
+    "NSPrivacyCollectedDataTypeDeviceID",
+    "NSPrivacyCollectedDataTypeCoarseLocation",
+    "NSPrivacyCollectedDataTypeProductInteraction",
+    "NSPrivacyCollectedDataTypePerformanceData",
+    "NSPrivacyCollectedDataTypeOtherDiagnosticData",
+    "NSPrivacyCollectedDataTypePurchaseHistory",
+}
+COMMERCE_DATA_PURPOSES = {
+    **dict.fromkeys(ACCOUNT_COLLECTED_DATA_TYPES, "NSPrivacyCollectedDataTypePurposeAppFunctionality"),
+    **dict.fromkeys(ANALYTICS_COLLECTED_DATA_TYPES, "NSPrivacyCollectedDataTypePurposeAnalytics"),
+}
+ANALYTICS_DISABLED_DEFAULTS = (
+    "FIREBASE_ANALYTICS_COLLECTION_ENABLED",
+    "FirebaseAutomaticScreenReportingEnabled",
+    "GOOGLE_ANALYTICS_REGISTRATION_WITH_AD_NETWORK_ENABLED",
+    "GOOGLE_ANALYTICS_DEFAULT_ALLOW_ANALYTICS_STORAGE",
+    "GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_STORAGE",
+    "GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_USER_DATA",
+    "GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_PERSONALIZATION_SIGNALS",
+    "GOOGLE_ANALYTICS_IDFV_COLLECTION_ENABLED",
+)
 BUILD_ENVIRONMENT_KEYS = COMMON_REQUIRED | ONLINE_DEPLOYMENT_REQUIRED | PRIVATE_BETA_REQUIRED | COMMERCE_REQUIRED | {
     "OTHER_SWIFT_FLAGS"
 }
@@ -208,10 +230,14 @@ def read_plist(path: Path, description: str, errors: list[str]) -> dict | None:
     return contents
 
 
-def validate_info_plist(path: Path, errors: list[str]) -> None:
+def validate_info_plist(path: Path, errors: list[str], *, commerce: bool = False) -> None:
     contents = read_plist(path, "Info.plist", errors)
     if contents is None:
         return
+    if commerce:
+        for key in ANALYTICS_DISABLED_DEFAULTS:
+            if contents.get(key) is not False:
+                errors.append(f"{path}: {key} must be Boolean false in Commerce")
     for key in ("NSMicrophoneUsageDescription", "NSSpeechRecognitionUsageDescription"):
         value = contents.get(key)
         if not isinstance(value, str) or not value.strip():
@@ -230,7 +256,7 @@ def validate_info_plist(path: Path, errors: list[str]) -> None:
 
 
 def validate_privacy_manifest(path: Path, errors: list[str], *, offline_only: bool,
-                              required_types: set[str] | None = None) -> None:
+                              required_purposes: dict[str, str] | None = None) -> None:
     contents = read_plist(path, "privacy manifest", errors)
     if contents is None:
         return
@@ -248,21 +274,33 @@ def validate_privacy_manifest(path: Path, errors: list[str], *, offline_only: bo
         collected = {
             row.get("NSPrivacyCollectedDataType")
             for row in collected_rows
-            if isinstance(row, dict)
+            if isinstance(row, dict) and isinstance(row.get("NSPrivacyCollectedDataType"), str)
         }
-        expected_types = ONLINE_COLLECTED_DATA_TYPES if required_types is None else required_types
+        expected_types = ONLINE_COLLECTED_DATA_TYPES if required_purposes is None else required_purposes.keys()
         missing = sorted(expected_types - collected)
         if missing:
-            errors.append(f"{path}: online privacy manifest is missing: {', '.join(missing)}")
+            scope = "online" if required_purposes is None else "Commerce"
+            errors.append(f"{path}: {scope} privacy manifest is missing: {', '.join(missing)}")
         for row in collected_rows:
             if not isinstance(row, dict):
                 errors.append(f"{path}: collected data entries must be dictionaries")
                 continue
-            if row.get("NSPrivacyCollectedDataType") in expected_types:
-                if row.get("NSPrivacyCollectedDataTypeLinked") is not True:
-                    errors.append(f"{path}: online collected data must be linked")
-                if row.get("NSPrivacyCollectedDataTypeTracking") is not False:
-                    errors.append(f"{path}: online collected data must not be used for tracking")
+            data_type = row.get("NSPrivacyCollectedDataType")
+            if not isinstance(data_type, str):
+                errors.append(f"{path}: collected data type must be a string")
+                continue
+            if data_type not in expected_types:
+                if required_purposes is not None:
+                    errors.append(f"{path}: unexpected Commerce collected data type {data_type}")
+                continue
+            if row.get("NSPrivacyCollectedDataTypeLinked") is not True:
+                errors.append(f"{path}: {data_type} must be linked")
+            if row.get("NSPrivacyCollectedDataTypeTracking") is not False:
+                errors.append(f"{path}: {data_type} must not be used for tracking")
+            if required_purposes is not None:
+                purpose = required_purposes[data_type]
+                if row.get("NSPrivacyCollectedDataTypePurposes") != [purpose]:
+                    errors.append(f"{path}: {data_type} must declare only {purpose}")
     accessed_rows = contents.get("NSPrivacyAccessedAPITypes")
     if not isinstance(accessed_rows, list):
         errors.append(f"{path}: NSPrivacyAccessedAPITypes must be an array")
@@ -512,9 +550,9 @@ def validate_commerce(args: argparse.Namespace, errors: list[str]) -> int:
             if not firebase.get(key) or PLACEHOLDER_RE.search(str(firebase.get(key, ""))):
                 errors.append(f"Firebase configuration is missing {key}")
     validate_icon(args.app_icon, errors)
-    validate_info_plist(args.info_plist, errors)
+    validate_info_plist(args.info_plist, errors, commerce=True)
     validate_privacy_manifest(args.privacy_manifest or project / "Resources" / "Commerce" / "PrivacyInfo.xcprivacy",
-                              errors, offline_only=False, required_types=ACCOUNT_COLLECTED_DATA_TYPES)
+                              errors, offline_only=False, required_purposes=COMMERCE_DATA_PURPOSES)
     if errors:
         for error in errors: print(error, file=sys.stderr)
         print(f"IOS COMMERCE BLOCKED: {len(errors)} error(s).", file=sys.stderr)

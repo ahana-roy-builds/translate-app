@@ -21,8 +21,10 @@ so existing data and the test suite continue to work.
 - Optional Apple and Google authentication uses Firebase Authentication.
   Guests have no Firebase account. Sign-out does not cancel Apple billing.
 - Accounts store identity only. Default language, settings, and history are
-  not synchronized to Firebase. No Analytics, Firestore, or Crashlytics product
-  is linked. Provider SDKs include their own privacy manifests.
+  not synchronized to Firebase. Usage sharing with Google Analytics for Firebase
+  is optional for guests and account holders. Users confirm Basic Analytics and
+  Advanced Analytics at the end of onboarding and can change either in Settings.
+  Both use the existing GA4 stream. See the [analytics guide](speak-duet-analytics.md).
 - Deletion reauthenticates, revokes Apple authorization when applicable,
   deletes the Firebase identity, and optionally erases local text history.
 
@@ -61,8 +63,9 @@ make test-fast
 ```
 
 The checked-in generated-workspace `Package.resolved` pins transitive packages;
-`project.yml` pins Firebase 12.19.3 and Google Sign-In 9.2.0. Only FirebaseAuth
-and GoogleSignIn products are application dependencies.
+`project.yml` pins Firebase 12.19.3 and Google Sign-In 9.2.0. Commerce uses
+FirebaseAuth, GoogleSignIn and FirebaseAnalyticsCore. For consent checks and
+the seven-day activation report, see the [GA4 verification guide](speak-duet-analytics.md).
 
 ## Distribution setup
 
@@ -121,9 +124,9 @@ commercial build:
    offer on both products. Check effective dates, existing subscriber pricing,
    availability and product review metadata. The development product IDs
    `speakduet.monthly` and `speakduet.annual` belong to the local StoreKit file.
-5. The [Speak Duet privacy policy and support pages](../distribution/speak-duet/)
-   are published on GitHub Pages and verified over HTTPS. Their actual URLs
-   are configured in Commerce; enter the same URLs into App Store Connect.
+5. The [Speak Duet privacy policy](https://ahana-roy-builds.github.io/speak-duet-support/privacy.html)
+   and support FAQ are live at support commit `e4d9cd9`. On December 10 the served
+   files matched the reviewed HTML. The support and privacy URLs are configured in Commerce.
    A dedicated support contact remains pending before public App Store release;
    beta pages use TestFlight feedback. Account identity
    goes to the chosen provider/Firebase; conversation content and history stay

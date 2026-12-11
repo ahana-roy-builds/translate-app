@@ -80,6 +80,7 @@ Record an owner, evidence link, date, build/model digest, and approver for every
 ## Store release
 
 - [ ] Apple agreements, bundle ID, signing, microphone usage description, privacy policy/support URLs, age rating, export compliance, content rights, metadata, screenshots, and review notes are complete.
+- [ ] Review the current visual release package, attach the signed-in subscription sheets, and record findings. See the [iOS visual review workflow](../ios/README.md#visual-release-package).
 - [ ] Pro subscription group/products, localization, review assets, paywall/legal/support links, purchase, restore, grace, renewal failure, refund/revocation, disabled Family Sharing, entitlement, and App Store server flows pass sandbox/TestFlight testing.
 - [ ] Signed entitlements, resolved build configuration, and binary inspection prove that iCloud/CloudKit history capability and container identifiers are absent.
 - [ ] TestFlight beta meets crash-free and completion targets; all severity-1/2

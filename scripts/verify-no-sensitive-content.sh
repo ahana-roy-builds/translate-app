@@ -18,6 +18,7 @@ root = Path(sys.argv[1]).resolve(strict=True)
 excluded_roots = {
     ".git",
     "backend/node_modules",
+    "firebase/basic-usage/node_modules",
     "backend/dist",
     "backend/coverage",
     "infra/bootstrap/.terraform",

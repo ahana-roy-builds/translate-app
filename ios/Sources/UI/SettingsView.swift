@@ -10,6 +10,7 @@ struct SettingsView: View {
     @ObservedObject var languagePacks: LanguagePackManager
     let onlineClient: any OnlineTranslationClient
     let capabilities: AppCapabilities
+    @EnvironmentObject private var analytics: ProductAnalytics
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showPaywall = false
     @State private var confirmDeleteAll = false
@@ -181,7 +182,13 @@ struct SettingsView: View {
                     Text(capabilities.onlineFeaturesEnabled ? "Never saved; Online audio is transiently processed by Google" : "Never saved; processed on this iPhone")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                LabeledContent("Analytics content", value: "Never logged")
+                if analytics.isAvailable {
+                    AnalyticsSwitchList(
+                        basic: Binding(get: { analytics.basicEnabled }, set: analytics.setBasicEnabled),
+                        advanced: Binding(get: { analytics.isEnabled }, set: analytics.setEnabled),
+                        location: "settings"
+                    )
+                }
                 Text(capabilities.onlineFeaturesEnabled
                      ? "Local Only is a hard network boundary for conversation content. Language downloads and App Store features may use Apple services. Saved text history never leaves this iPhone."
                      : "Conversation content stays on this iPhone. Language downloads may use Apple services. Saved text history never leaves this iPhone.")
@@ -194,6 +201,7 @@ struct SettingsView: View {
         .scrollContentBackground(.hidden)
         .background(TranslatorTheme.canvas)
         .navigationTitle("Settings")
+        .countedScreen(.settings)
         .tint(TranslatorTheme.accent)
         .task(id: settings.value.pair) { await languagePacks.checkIfNeeded(settings.value.pair) }
         .sheet(isPresented: $showPaywall) {

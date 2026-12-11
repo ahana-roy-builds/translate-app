@@ -293,11 +293,8 @@ final class ContinuousTalkPresentationTests: XCTestCase {
 
     func testEndAndDockPoliciesCoverTransientAndCompletedStates() {
         for state in [
-            ContinuousConversationState.preparing,
-            .listening,
-            .catchingUp(pendingTurns: 1),
-            .pausedForPlayback,
-            .paused(.user),
+            ContinuousConversationState.paused(.user),
+            .paused(.silence), .interrupted, .ended, .failed("Stopped"),
         ] {
             XCTAssertTrue(
                 ContinuousTalkPresentation.canEndSession(in: state),
@@ -315,9 +312,7 @@ final class ContinuousTalkPresentationTests: XCTestCase {
             ContinuousConversationState.pausing,
             .resuming,
             .ending,
-            .idle,
-            .ended,
-            .failed("Stopped"),
+            .idle, .preparing, .listening, .catchingUp(pendingTurns: 1), .pausedForPlayback,
         ] {
             XCTAssertFalse(
                 ContinuousTalkPresentation.canEndSession(in: state),
@@ -360,6 +355,24 @@ final class ContinuousTalkPresentationTests: XCTestCase {
             XCTAssertTrue(state.isRunning)
         }
     }
+}
+
+@MainActor
+final class TalkUsageSpy: UsageReporting {
+    private(set) var events: [(event: UsageEvent, fields: [String: String])] = []
+    let defaults = UserDefaults(suiteName: "TalkAnalyticsTests.\(UUID())")!
+
+    func makeAnalytics(enabled: Bool = true) -> ProductAnalytics {
+        let analytics = ProductAnalytics(defaults: defaults, reporter: self)
+        analytics.setEnabled(enabled)
+        return analytics
+    }
+
+    func setCollection(_ mode: AnalyticsCollectionMode) {}
+    func logBasic(_ metric: BasicMetric) {}
+    func reset() {}
+    func log(_ event: UsageEvent, parameters: [String: String]) { events.append((event, parameters)) }
+    func count(_ event: UsageEvent) -> Int { events.filter { $0.event == event }.count }
 }
 
 final class ContinuousConversationCoordinatorTests: XCTestCase {
@@ -1573,6 +1586,55 @@ final class ContinuousConversationCoordinatorTests: XCTestCase {
     }
 
     @MainActor
+    func testUsageFollowsActualListeningAndSuccessfulHistoryResume() async throws {
+        let range = CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 1))
+        let harness = makeHarness(finishBatches: [
+            [.speechEnded(range: range, reason: .silence)],
+            [.speechEnded(range: range, reason: .silence)]
+        ], decisions: [Self.decision(text: "hello"), Self.decision(text: "hola", language: .spanishSpain)])
+        let usage = TalkUsageSpy()
+        let talk = harness.coordinator
+        talk.analytics = usage.makeAnalytics()
+        talk.analyticsLayout = .sideBySide
+        harness.settings.value.saveHistoryOnDevice = true
+        defer { talk.cancelSession() }
+
+        harness.translation.prepareError = PipelineError.server("private error")
+        talk.start(pair: harness.pair)
+        await assertEventually { if case .failed = talk.state { true } else { false } }
+        XCTAssertEqual(usage.events.map(\.event), [.talkError])
+        XCTAssertEqual(usage.events.first?.fields["outcome"], UsageOutcome.talkTranslationFailed.rawValue)
+        XCTAssertFalse(harness.capture.isActive)
+        harness.translation.prepareError = nil
+        talk.retrySession(pair: harness.pair)
+        await assertEventually { talk.state == .listening }
+        talk.pauseSession()
+        await assertEventually { talk.state == .paused(.user) }
+        XCTAssertEqual(usage.count(.talkFirstSuccessfulTurn), 1)
+        XCTAssertEqual(usage.count(.talkTwoWayConversation), 0)
+        let saved = try XCTUnwrap(harness.history.conversations.first)
+        XCTAssertEqual(saved.talkMilestones?.firstTurn, true)
+        talk.cancelSession()
+        talk.openConversation(saved)
+        talk.replayTranslation(for: try XCTUnwrap(saved.turns.first?.id))
+        await assertEventually { usage.count(.talkReplay) == 1 }
+        XCTAssertEqual(usage.count(.talkHistoryResumed), 0)
+
+        talk.resumeSession()
+        await assertEventually { talk.state == .listening }
+        talk.pauseSession(reason: .silence)
+        await assertEventually { talk.state == .paused(.silence) }
+        XCTAssertEqual(usage.count(.talkListeningStarted), 1)
+        XCTAssertEqual(usage.count(.talkHistoryResumed), 1)
+        XCTAssertEqual(usage.count(.talkFirstSuccessfulTurn), 1)
+        XCTAssertEqual(usage.count(.talkTwoWayConversation), 1)
+        XCTAssertEqual(usage.count(.talkTurnLatency), 2)
+        XCTAssertEqual(usage.events.filter { $0.event == .talkPaused }.map { $0.fields["outcome"] },
+                       [UsageOutcome.talkUserPause.rawValue, UsageOutcome.talkSilencePause.rawValue])
+        XCTAssertEqual(harness.history.conversations.first?.talkMilestones?.twoWay, true)
+    }
+
+    @MainActor
     func testInstalledAppleModelsTranslateRecordedPausesOnDevice() async throws {
         try await verifyRecordedExchange(pair: LanguagePair(traveler: .englishUS, local: .spanishSpain),
                                          files: ["SpokenTurn", "SpokenReply", "SpokenTurn"])
@@ -1617,6 +1679,8 @@ final class ContinuousConversationCoordinatorTests: XCTestCase {
             playback: PlaybackService(synthesis: synthesis), settings: harness.settings,
             history: harness.history, access: TestTranslationAuthorization()
         )
+        let usage = TalkUsageSpy()
+        coordinator.analytics = usage.makeAnalytics()
         defer { coordinator.cancelSession() }
         coordinator.start(pair: pair)
 
@@ -1685,6 +1749,11 @@ final class ContinuousConversationCoordinatorTests: XCTestCase {
             XCTAssertLessThan(firstDraft, commit)
             print("Turn \(index + 1) first draft \(started.duration(to: firstDraft)), last speech buffer to commit \(speechFileEnded.duration(to: commit))")
             let turn = coordinator.turns[index]
+            let translated = coordinator.turns.filter { !$0.translatedText.isEmpty && !$0.warnings.contains(.unresolvedSpeaker) }
+            let directions = Set(translated.map(\.speaker))
+            XCTAssertEqual(usage.count(.talkFirstSuccessfulTurn), translated.isEmpty ? 0 : 1)
+            XCTAssertEqual(usage.count(.talkTwoWayConversation), directions.count == 2 ? 1 : 0)
+            XCTAssertEqual(usage.count(.talkTurnLatency), translated.count)
             XCTAssertEqual(turn.speaker, index == 1 ? .local : .traveler)
             XCTAssertFalse(turn.translatedText.isEmpty)
             if pair.isEnglishHindi {
@@ -1718,6 +1787,11 @@ final class ContinuousConversationCoordinatorTests: XCTestCase {
         coordinator.endSession()
         try await waitFor { coordinator.state == .ended }
         XCTAssertEqual(coordinator.turns.count, files.count)
+        XCTAssertEqual(usage.count(.talkListeningStarted), 1)
+        XCTAssertEqual(usage.count(.talkFirstSuccessfulTurn), 1)
+        XCTAssertEqual(usage.count(.talkTwoWayConversation), 1, "Expected a successful reply in the opposite direction")
+        XCTAssertEqual(usage.count(.talkReplay), voicesReady ? 2 : 0)
+        XCTAssertEqual(usage.count(.talkHistoryResumed), 0)
 #endif
     }
 
@@ -1844,6 +1918,73 @@ final class ContinuousConversationCoordinatorTests: XCTestCase {
     }
 
     @MainActor
+    func testResumeSavedConversationAndEndFlushesIntoOriginalHistoryEntry() async throws {
+        let savedAt = Date().addingTimeInterval(-120)
+        let original = ConversationTurn(
+            id: UUID(), sequence: 4, speaker: .local, sourceLocale: "es-ES", targetLocale: "en-US",
+            sourceText: "Buenos días", translatedText: "Good morning", userEdited: true, createdAt: savedAt,
+            entities: [], route: .local, recognitionConfidence: 0.91, languageReviewStatus: .corrected
+        )
+        let saved = ConversationRecord(id: UUID(), createdAt: savedAt, updatedAt: savedAt,
+                                      languageA: "en-US", languageB: "es-ES", title: "At the station", turns: [original])
+        let range = CMTimeRange(start: .zero, duration: CMTime(value: 1, timescale: 1))
+        let access = TestTranslationAuthorization()
+        let h = makeHarness(finishBatches: [[.speechEnded(range: range, reason: .silence)]],
+                            decisions: [Self.decision(text: "hello")], translations: ["hola"], access: access)
+        h.settings.value.saveHistoryOnDevice = true
+        let defaultPair = LanguagePair(traveler: .englishUS, local: .frenchFrance)
+        h.settings.value.pair = defaultPair
+        h.history.saveOnDevice(saved, enabled: true)
+        var newer = ConversationRecord(id: UUID(), createdAt: savedAt, updatedAt: savedAt.addingTimeInterval(60),
+                                       languageA: "en-US", languageB: "es-ES", title: "Another conversation", turns: [original])
+        newer.bottomSeat = .local
+        h.history.saveOnDevice(newer, enabled: true)
+        let talk = h.coordinator
+        access.allowed = false
+        talk.openConversation(saved)
+        XCTAssertEqual(talk.turns, [original])
+        XCTAssertEqual(talk.state, .interrupted)
+        XCTAssertEqual(h.history.conversations, [newer, saved])
+        talk.resumeSession()
+        XCTAssertFalse(talk.isCaptureActive)
+        XCTAssertEqual(h.capture.startCount, 0)
+        XCTAssertTrue(h.translation.preparations.isEmpty)
+        XCTAssertEqual(talk.record, saved)
+        talk.switchSeats()
+        XCTAssertEqual(h.history.conversations.last?.bottomSeat, .local)
+        XCTAssertEqual(h.history.conversations.last?.updatedAt, savedAt)
+
+        access.allowed = true
+        talk.resumeSession()
+        await assertEventually { talk.state == .listening }
+        await talk.endConversation()
+        XCTAssertEqual(talk.state, .idle)
+        XCTAssertNil(talk.record)
+        XCTAssertTrue(talk.turns.isEmpty)
+        XCTAssertFalse(talk.isCaptureActive)
+        XCTAssertEqual(h.translation.calls, [.init(text: "hello", speaker: .traveler, pair: h.pair)])
+        XCTAssertEqual(h.history.conversations.map(\.id), [saved.id, newer.id])
+        let updated = try XCTUnwrap(h.history.conversations.first)
+        XCTAssertEqual(updated.createdAt, savedAt)
+        XCTAssertEqual(updated.turns.first, original)
+        XCTAssertEqual(updated.turns.last?.sequence, 5)
+        XCTAssertEqual(updated.turns.last?.translatedText, "hola")
+        XCTAssertEqual(updated.bottomSeat, .local)
+
+        talk.openConversation(updated)
+        await talk.endConversation()
+        XCTAssertEqual(h.history.conversations.first, updated)
+        XCTAssertEqual(h.settings.value.pair, defaultPair)
+        talk.start(pair: h.settings.value.pair)
+        await assertEventually { talk.state == .listening }
+        XCTAssertNotEqual(talk.record?.id, saved.id)
+        XCTAssertEqual(talk.record?.languagePair, defaultPair)
+        XCTAssertTrue(talk.turns.isEmpty)
+        await talk.endConversation()
+        XCTAssertEqual(h.history.conversations.count, 2)
+    }
+
+    @MainActor
     func testLockedTranslationCannotStartCapture() async {
         let access = TestTranslationAuthorization()
         access.allowed = false
@@ -1875,6 +2016,10 @@ final class ContinuousConversationCoordinatorTests: XCTestCase {
         _ = try await harness.capture.emitBuffer()
         await assertEventually { harness.coordinator.turns.count == 1 }
         XCTAssertFalse(access.beginConversationPreview())
+        harness.coordinator.pauseSession()
+        await assertEventually { harness.coordinator.state == .paused(.user) }
+        harness.coordinator.resumeSession()
+        await assertEventually { harness.coordinator.state == .listening }
         _ = try await harness.capture.emitBuffer()
         await assertEventually { harness.coordinator.turns.count == 2 }
         harness.coordinator.endSession()

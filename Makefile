@@ -111,3 +111,7 @@ release-finalize:
 		DECISION_BUNDLE="$(DECISION_BUNDLE)" \
 		TRUST_POLICY="$(TRUST_POLICY)" \
 		TRUST_POLICY_SHA256="$(TRUST_POLICY_SHA256)"
+
+.PHONY: ios-release-screenshots
+ios-release-screenshots:
+	$(PYTHON) evaluation/scripts/release_screenshots.py $(SCREENSHOT_ARGS)

@@ -135,6 +135,8 @@ targets:
       - path: GoogleService-Info.plist
         optional: true
         buildPhase: resources
+      - path: Config/LocalLingo.storekit
+        buildPhase: resources
     dependencies:
       - target: LocalLingo
     configFiles:

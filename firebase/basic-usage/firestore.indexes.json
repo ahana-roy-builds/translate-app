@@ -1,0 +1,6 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    { "collectionGroup": "receipts", "fieldPath": "expiresAt", "ttl": true, "indexes": [] }
+  ]
+}

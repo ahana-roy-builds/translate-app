@@ -424,6 +424,16 @@ struct ConversationRecord: Identifiable, Codable, Equatable, Sendable {
     var languageB: String
     var title: String
     var turns: [ConversationTurn]
+    // Older history entries used the traveler's side at the bottom.
+    var bottomSeat: SpeakerSide?
+    var talkMilestones: TalkMilestones?
+
+    var languagePair: LanguagePair? {
+        guard let traveler = AppLanguage.allCases.first(where: { $0.code == languageA }),
+              let local = AppLanguage.allCases.first(where: { $0.code == languageB }),
+              traveler != local else { return nil }
+        return LanguagePair(traveler: traveler, local: local)
+    }
 }
 
 enum ComponentReadiness: String, Codable, Equatable, Sendable {

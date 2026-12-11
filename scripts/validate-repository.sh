@@ -145,7 +145,10 @@ commerce_privacy_exclusion = (
     '$(SRCROOT)/Resources/PrivateBeta/PrivacyInfo.xcprivacy"'
 )
 if project.count(commerce_privacy_exclusion) != 1:
-    raise SystemExit("Commerce must exclusively package its account-data privacy manifest")
+    raise SystemExit("Commerce must package its own privacy manifest for accounts and optional analytics")
+analytics_products = re.findall(r"^\s*product:\s*(FirebaseAnalytics\w*)\s*$", project, re.MULTILINE)
+if set(analytics_products) != {"FirebaseAnalyticsCore"}:
+    raise SystemExit("Use the FirebaseAnalyticsCore product to exclude advertising-ID support")
 if "CLOUDKIT_CONTAINER_IDENTIFIER" in project or "iCloud." in project:
     raise SystemExit("local-history v1 project must not contain an iCloud identifier")
 

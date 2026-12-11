@@ -1,0 +1,17 @@
+{
+  "functions": [{
+    "source": "firebase/basic-usage",
+    "codebase": "basic-usage",
+    "ignore": ["node_modules", ".git", "*.log", "test", "report.js"]
+  }],
+  "firestore": [{
+    "database": "speak-duet-counts",
+    "rules": "firebase/basic-usage/firestore.rules",
+    "indexes": "firebase/basic-usage/firestore.indexes.json"
+  }],
+  "emulators": {
+    "functions": { "host": "127.0.0.1", "port": 5001 },
+    "firestore": { "host": "127.0.0.1", "port": 8085 },
+    "ui": { "enabled": false }
+  }
+}

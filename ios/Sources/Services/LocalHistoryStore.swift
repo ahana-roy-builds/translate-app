@@ -118,7 +118,7 @@ final class LocalHistoryStore {
     private(set) var persistenceError: String?
     private(set) var storageDirectoryURL: URL?
 
-    init(inMemory: Bool = false) {
+    init(inMemory: Bool = false, directory: URL? = nil) {
         let resolvedContainer: ModelContainer
         do {
             if inMemory {
@@ -126,7 +126,7 @@ final class LocalHistoryStore {
                 let configuration = ModelConfiguration(isStoredInMemoryOnly: true)
                 resolvedContainer = try ModelContainer(for: LocalConversationSnapshot.self, configurations: configuration)
             } else {
-                let directory = try Self.prepareProtectedDirectory()
+                let directory = try Self.prepareProtectedDirectory(directory)
                 storageDirectoryURL = directory
                 let schema = Schema([LocalConversationSnapshot.self])
                 let storeURL = directory.appending(path: "LocalHistory.store", directoryHint: .notDirectory)
@@ -147,9 +147,10 @@ final class LocalHistoryStore {
         context.autosaveEnabled = false
     }
 
-    private static func prepareProtectedDirectory() throws -> URL {
-        let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-        let directory = base.appending(path: "LocalLingoPrivateHistory", directoryHint: .isDirectory)
+    private static func prepareProtectedDirectory(_ requestedDirectory: URL?) throws -> URL {
+        let directory = try requestedDirectory ?? FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+        ).appending(path: "LocalLingoPrivateHistory", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(
             at: directory,
             withIntermediateDirectories: true,
@@ -185,30 +186,9 @@ final class LocalHistoryStore {
         var migratedMetadata = false
 
         for snapshot in pageSnapshots {
-            guard snapshot.payloadByteCount >= 0,
-                  snapshot.payloadByteCount <= LocalHistoryPolicy.maximumSnapshotBytes,
-                  snapshot.turnCount >= 0,
-                  snapshot.turnCount <= ConversationContentPolicy.maximumTurns else {
-                throw LocalHistoryError.corruptSnapshot
-            }
-            let payloadSize = snapshot.payload.count
-            guard payloadSize <= LocalHistoryPolicy.maximumSnapshotBytes,
-                  snapshot.payloadByteCount == 0 || snapshot.payloadByteCount == payloadSize,
-                  snapshot.turnCount <= ConversationContentPolicy.maximumTurns else {
-                throw LocalHistoryError.corruptSnapshot
-            }
-            let record: ConversationRecord
-            do { record = try JSONDecoder().decode(ConversationRecord.self, from: snapshot.payload) }
-            catch { throw LocalHistoryError.corruptSnapshot }
-            do { try LocalHistoryPolicy.validate(record) }
-            catch { throw LocalHistoryError.corruptSnapshot }
-            guard record.id == snapshot.id,
-                  record.updatedAt == snapshot.updatedAt,
-                  snapshot.turnCount == 0 || snapshot.turnCount == record.turns.count else {
-                throw LocalHistoryError.corruptSnapshot
-            }
+            let record = try decodedRecord(snapshot)
             if snapshot.payloadByteCount == 0 || snapshot.turnCount == 0 {
-                snapshot.payloadByteCount = payloadSize
+                snapshot.payloadByteCount = snapshot.payload.count
                 snapshot.turnCount = record.turns.count
                 migratedMetadata = true
             }
@@ -220,6 +200,37 @@ final class LocalHistoryStore {
             nextOffset: offset + records.count,
             hasMore: snapshots.count > pageLimit
         )
+    }
+
+    func record(id: UUID) throws -> ConversationRecord? {
+        let descriptor = FetchDescriptor<LocalConversationSnapshot>(predicate: #Predicate { $0.id == id })
+        return try context.fetch(descriptor).first.map(decodedRecord)
+    }
+
+    private func decodedRecord(_ snapshot: LocalConversationSnapshot) throws -> ConversationRecord {
+        guard snapshot.payloadByteCount >= 0,
+              snapshot.payloadByteCount <= LocalHistoryPolicy.maximumSnapshotBytes,
+              snapshot.turnCount >= 0,
+              snapshot.turnCount <= ConversationContentPolicy.maximumTurns else {
+            throw LocalHistoryError.corruptSnapshot
+        }
+        let payloadSize = snapshot.payload.count
+        guard payloadSize <= LocalHistoryPolicy.maximumSnapshotBytes,
+              snapshot.payloadByteCount == 0 || snapshot.payloadByteCount == payloadSize,
+              snapshot.turnCount <= ConversationContentPolicy.maximumTurns else {
+            throw LocalHistoryError.corruptSnapshot
+        }
+        let record: ConversationRecord
+        do { record = try JSONDecoder().decode(ConversationRecord.self, from: snapshot.payload) }
+        catch { throw LocalHistoryError.corruptSnapshot }
+        do { try LocalHistoryPolicy.validate(record) }
+        catch { throw LocalHistoryError.corruptSnapshot }
+        guard record.id == snapshot.id,
+              record.updatedAt == snapshot.updatedAt,
+              snapshot.turnCount == 0 || snapshot.turnCount == record.turns.count else {
+            throw LocalHistoryError.corruptSnapshot
+        }
+        return record
     }
 
     func save(_ conversation: ConversationRecord, enabled: Bool) throws {

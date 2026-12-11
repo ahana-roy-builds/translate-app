@@ -119,6 +119,7 @@ struct TranscriptAutoScroll<JumpIcon: View>: ViewModifier {
     @State private var following = true
     @State private var userScrolling = false
     @State private var scrollPosition = ScrollPosition(edge: .bottom)
+    @State private var bottomOffset: CGFloat = 0
 
     func body(content: Content) -> some View {
         content
@@ -127,6 +128,18 @@ struct TranscriptAutoScroll<JumpIcon: View>: ViewModifier {
             // Drafts can wrap or be replaced by a differently sized final card.
             .defaultScrollAnchor(following ? .bottom : nil, for: .sizeChanges)
             .scrollPosition($scrollPosition)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                max(0, geometry.contentSize.height - geometry.containerSize.height + geometry.contentInsets.bottom)
+            } action: { _, bottom in
+                bottomOffset = bottom
+            }
+            .task(id: following ? bottomOffset : nil) {
+                guard following, bottomOffset > 0 else { return }
+                // Let the scroll view apply the lazy stack's new height before moving to its end.
+                await Task.yield()
+                guard !Task.isCancelled, following else { return }
+                scrollPosition.scrollTo(y: bottomOffset)
+            }
             .onScrollPhaseChange { _, newPhase, context in
                 if newPhase == .interacting {
                     userScrolling = true

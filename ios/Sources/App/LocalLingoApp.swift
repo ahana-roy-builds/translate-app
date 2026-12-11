@@ -54,7 +54,7 @@ private struct SpeakDuetRoot: View {
                 container.access.refresh()
                 Task {
                     container.languagePacks.invalidateCatalog()
-                    await container.languagePacks.check(container.settings.value.pair)
+                    await container.languagePacks.check(container.continuousConversation.displayedPair)
                 }
             }
             if isActive, container.capabilities.subscriptionsEnabled {

@@ -6,6 +6,7 @@ struct SpeakDuetSubscriptionView: View {
     @ObservedObject var access: TranslationAccessManager
     var managesSubscription = false
     @Environment(\.dismiss) private var dismiss
+    @State private var recordedPresentation = false
     @State private var storeReloadID = UUID()
     @State private var selectedPlanID: Product.ID?
     @State private var previousPlanID: Product.ID?
@@ -22,6 +23,12 @@ struct SpeakDuetSubscriptionView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if subscription.isEnabled, !SubscriptionManager.productIDs.isEmpty {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Restore Purchases") { Task { await subscription.restore() } }
+                            .disabled(subscription.loadingState == .restoring)
+                    }
+                }
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
                 if managesSubscription {
                     ToolbarItem(placement: .primaryAction) {
@@ -33,6 +40,12 @@ struct SpeakDuetSubscriptionView: View {
             .manageSubscriptionsSheet(isPresented: $showAppleSubscriptions)
         }
         .tint(TranslatorTheme.accent)
+        .countedScreen(.paywall)
+        .onAppear {
+            guard !recordedPresentation else { return }
+            recordedPresentation = true
+            subscription.analytics?.record(.paywallPresented)
+        }
         .task {
             if managesSubscription {
                 previousPlanID = await subscription.mostRecentPurchasedPlanID()
@@ -105,11 +118,18 @@ struct SpeakDuetSubscriptionView: View {
         .id(storeReloadID)
         .subscriptionStoreControlStyle(SpeakDuetPlanPicker(
             selectedID: $selectedPlanID,
-            preferredID: managesSubscription ? subscription.entitlement.productID ?? previousPlanID : nil
+            preferredID: managesSubscription ? subscription.entitlement.productID ?? previousPlanID : nil,
+            onSelect: subscription.planSelected
         ))
         .subscriptionStoreButtonLabel(.multiline)
         .storeButton(.hidden, for: .cancellation)
-        .storeButton(.visible, for: .restorePurchases)
+        .storeButton(.hidden, for: .restorePurchases)
+        .onInAppPurchaseStart { product in
+            subscription.purchaseStarted(product)
+        }
+        .onInAppPurchaseCompletion { product, result in
+            await subscription.storePurchaseCompleted(product, result)
+        }
         .subscriptionStorePolicyDestination(
             url: legalURL("TERMS_URL") ?? URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!,
             for: .termsOfService
@@ -132,18 +152,22 @@ struct SpeakDuetSubscriptionView: View {
 struct SpeakDuetPlanPicker: SubscriptionStoreControlStyle {
     @Binding var selectedID: Product.ID?
     var preferredID: Product.ID? = nil
+    let onSelect: @MainActor (Product) -> Void
 
     func makeBody(configuration: Configuration) -> some View {
         let options = configuration.options
         let currentID = configuration.autoRenewPreference?.id
+        let selectedOption = options.first { $0.id == selectedID }
+            ?? options.first { $0.id == preferredID }
+            ?? options.first { $0.id == currentID }
+            ?? options.first { $0.subscriptionPeriod?.unit == .year }
+            ?? options.first
         let selection = Binding<Configuration.Option?> {
-            options.first { $0.id == selectedID }
-                ?? options.first { $0.id == preferredID }
-                ?? options.first { $0.id == currentID }
-                ?? options.first { $0.subscriptionPeriod?.unit == .year }
-                ?? options.first
+            selectedOption
         } set: { option in
+            let changed = option?.id != selectedOption?.id && option?.id != selectedID
             selectedID = option?.id
+            if changed, let option { onSelect(option.subscription) }
         }
         let monthly = configuration.allOptions.first {
             $0.subscription?.subscriptionPeriod.unit == .month

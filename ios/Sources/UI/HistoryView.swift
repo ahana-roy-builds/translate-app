@@ -4,6 +4,7 @@ import UIKit
 struct HistoryView: View {
     @ObservedObject var store: HistoryStore
     @ObservedObject var settings: SettingsStore
+    let openConversation: (ConversationRecord) -> Void
 
     var body: some View {
         Group {
@@ -40,7 +41,7 @@ struct HistoryView: View {
                 ContentUnavailableView(
                     "No saved conversations",
                     systemImage: "clock",
-                    description: Text("Text-only sessions you finish will appear here.")
+                    description: Text("Your conversations appear here after the first translated turn.")
                 )
             } else {
                 historyList
@@ -60,14 +61,16 @@ struct HistoryView: View {
             }
 
             ForEach(store.conversations) { conversation in
-                NavigationLink {
-                    HistoryDetailView(
-                        conversation: conversation,
-                        store: store
-                    )
+                Button {
+                    openConversation(conversation)
                 } label: {
                     HistoryRow(conversation: conversation)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("history.row.\(conversation.id.uuidString)")
+                .accessibilityHint("Opens the conversation with listening paused")
                 .contextMenu {
                     Button {
                         UIPasteboard.general.string = store.exportText(conversation)
@@ -118,6 +121,12 @@ private struct HistoryRow: View {
             Text(conversation.title)
                 .font(.headline)
 
+            if let latest = conversation.turns.last {
+                Text(verbatim: latest.sourceText)
+                    .font(.subheadline)
+                    .lineLimit(1)
+            }
+
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 14) {
                     updatedLabel
@@ -133,7 +142,6 @@ private struct HistoryRow: View {
         }
         .padding(.vertical, 5)
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("history.row.\(conversation.id.uuidString)")
     }
 
     private var updatedLabel: some View {
@@ -149,34 +157,5 @@ private struct HistoryRow: View {
             "\(conversation.turns.count) \(conversation.turns.count == 1 ? "turn" : "turns")",
             systemImage: "text.bubble"
         )
-    }
-}
-
-private struct HistoryDetailView: View {
-    let conversation: ConversationRecord
-    let store: HistoryStore
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                ForEach(conversation.turns) { turn in
-                    TranslationTurnRow(turn: turn)
-                    Divider()
-                }
-            }
-            .padding(.horizontal)
-        }
-        .background(Color(.systemBackground))
-        .accessibilityIdentifier("history.detail")
-        .navigationTitle(conversation.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ShareLink(item: store.exportText(conversation)) {
-                Image(systemName: "square.and.arrow.up")
-            }
-            .accessibilityLabel("Share conversation")
-            .accessibilityIdentifier("history.share")
-        }
-        .tint(TranslatorTheme.accent)
     }
 }

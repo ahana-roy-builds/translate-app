@@ -14,10 +14,17 @@ final class ContinuousConversationCoordinator: ObservableObject {
     @Published private(set) var reviewedPlaybackTurnID: UUID?
     @Published var speakTranslations = false
 
+    var analytics: ProductAnalytics? {
+        didSet { if oldValue !== analytics { talkSession = nil } }
+    }
+    var analyticsLayout: UsageLayout = .faceToFace
+    private var talkSession: TalkAnalyticsSession?
+
     private struct PendingUtterance {
         let sequence: Int
         let range: CMTimeRange
         let createdAt: Date
+        let endpoint: ContinuousClock.Instant
         let speakTranslation: Bool
         let authorizedAtSpeechStart: Bool
     }
@@ -52,7 +59,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
     private let extractor = CriticalEntityExtractor()
 
     private var pair = LanguagePair()
-    private var record: ConversationRecord?
+    @Published private(set) var record: ConversationRecord?
     private var workQueue: [WorkItem] = []
     private var nextSequence = 0
     private var sessionGeneration = UUID()
@@ -114,6 +121,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
         }
     }
 
+    var displayedPair: LanguagePair { record == nil ? settings.value.pair : pair }
     var isRunning: Bool { state.isRunning }
     var isSessionActive: Bool { state.isRunning || reviewedPlaybackTurnID != nil }
     var isCaptureActive: Bool { capture.isActive && !isCapturePaused }
@@ -168,11 +176,68 @@ final class ContinuousConversationCoordinator: ObservableObject {
         }
     }
 
+    /// Rebuild the transcript while audio and translation engines stay stopped.
+    func openConversation(_ saved: ConversationRecord, fromHistory: Bool = true) {
+        guard let savedPair = saved.languagePair else { return }
+        let session = TalkAnalyticsSession.open(saved,
+            origin: fromHistory ? .history : .continuation, recorder: analytics)
+        stopImmediately(finalState: .idle, clearConversation: true)
+        talkSession = session
+        pair = savedPair
+        record = saved
+        turns = saved.turns
+        nextSequence = (saved.turns.last?.sequence ?? -1) + 1
+        state = .interrupted
+    }
+
+    func switchSeats() {
+        guard var updated = record else { return }
+        let seat = (updated.bottomSeat ?? .traveler).other
+        updated.bottomSeat = seat
+        record = updated
+        if settings.value.saveHistoryOnDevice, !updated.turns.isEmpty {
+            history.updateBottomSeat(seat, for: updated.id)
+        }
+    }
+
+    /// The user-facing End waits for the final utterance before resetting the screen.
+    func endConversation() async {
+        let closingID = record?.id
+        if state.isRunning {
+            endSession()
+            await endingTask?.value
+            guard state == .ended else { return }
+        }
+        if record?.id == closingID { cancelSession() }
+    }
+
+    func authorizeListening() -> Bool {
+        do {
+            try authorizeConversation()
+            guard ContinuousModePolicy.supports(pair) else {
+                talkSession?.failed(PipelineError.unsupportedLocale(pair.local.code), layout: analyticsLayout)
+                errorMessage = LocalConversationLanguagePolicy.unsupportedMessage(for: pair)
+                return false
+            }
+            if nextSequence >= ConversationContentPolicy.maximumTurns {
+                errorMessage = "This conversation is full. Tap Stop twice to start a new one."
+                return false
+            }
+            return true
+        } catch {
+            talkSession?.failed(error, layout: analyticsLayout)
+            errorMessage = localizedMessage(for: error)
+            return false
+        }
+    }
+
     func start(pair: LanguagePair) {
         guard !state.isRunning, reviewedPlaybackTask == nil else { return }
         let preview = access?.beginConversationPreview() == true
         if !preview {
             do { try access?.authorizeTranslation() } catch {
+                analytics?.record(.talkError, pair: pair, layout: analyticsLayout,
+                    outcome: TalkAnalyticsSession.failureOutcome(for: error, fallback: .talkOtherError))
                 access?.resumeAfterPurchase { [weak self] in
                     guard let self, self.settings.value.pair == pair else { return }
                     self.start(pair: pair)
@@ -183,6 +248,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
         }
         stopImmediately(finalState: .idle, clearConversation: true)
         guard ContinuousModePolicy.supports(pair) else {
+            analytics?.record(.talkError, pair: pair, layout: analyticsLayout, outcome: .talkOtherError)
             state = .failed(
                 "Continuous conversation is not available for \(ContinuousModePolicy.languageNames(for: pair))."
             )
@@ -217,6 +283,9 @@ final class ContinuousConversationCoordinator: ObservableObject {
             title: "\(pair.traveler.displayName) - \(pair.local.displayName)",
             turns: []
         )
+        if let record {
+            talkSession = TalkAnalyticsSession.open(record, origin: .new, recorder: analytics)
+        }
         state = .preparing
 
         let priorReset = resetTask
@@ -292,13 +361,14 @@ final class ContinuousConversationCoordinator: ObservableObject {
 
     func resumeSession() {
         if state == .interrupted {
+            guard isSceneActive, authorizeListening() else { return }
             restartSession(pair: pair)
             return
         }
         guard isSceneActive, case .paused = state,
               !isEnding,
               reviewedPlaybackTask == nil,
-              resumeTask == nil else { return }
+              resumeTask == nil, authorizeListening() else { return }
 
         isPauseRequested = false
         state = .resuming
@@ -437,6 +507,11 @@ final class ContinuousConversationCoordinator: ObservableObject {
         guard !isActive, state.isRunning else { return }
         // The system permission sheet temporarily makes the scene inactive.
         guard !isRequestingPermission else { return }
+        switch state {
+        case .listening, .catchingUp:
+            talkSession?.paused(.talkInterruption, layout: analyticsLayout)
+        default: break
+        }
         stopImmediately(finalState: isEnding ? .ended : .interrupted, clearConversation: false)
         errorMessage = nil
     }
@@ -544,12 +619,14 @@ final class ContinuousConversationCoordinator: ObservableObject {
                 slower: settings.value.slowerSpeech
             )
             try validate(generation)
+            talkSession?.replayed(layout: analyticsLayout)
         } catch is CancellationError {
             // Explicit teardown clears the playback identity before this task
             // resumes; an isolated synthesis cancellation still restores the
             // prior capture state below.
         } catch {
             if sessionGeneration == generation {
+                talkSession?.failed(error, layout: analyticsLayout)
                 errorMessage = localizedMessage(for: error)
             }
         }
@@ -583,6 +660,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
         strategy: OnDeviceTranslationStrategy,
         generation: UUID
     ) async {
+        var failureStage: UsageOutcome = .talkOtherError
         do {
             try authorizeConversation()
             try validate(generation)
@@ -593,13 +671,17 @@ final class ContinuousConversationCoordinator: ObservableObject {
             guard permissionGranted else { throw PipelineError.permissionDenied }
             guard isSceneActive else { throw CancellationError() }
 
+            failureStage = .talkRecognitionFailed
             try await voiceActivity.prepare()
             try validate(generation)
+            failureStage = .talkTranslationFailed
             try await translation.prepare(pair: pair, strategy: strategy)
             try validate(generation)
+            failureStage = .talkRecognitionFailed
             try await startRecognition(pair: pair, generation: generation)
             try validate(generation)
             guard isSceneActive else { throw CancellationError() }
+            failureStage = .talkOtherError
             try startCapture(generation: generation)
             try validate(generation)
             preparationTask = nil
@@ -611,7 +693,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
             }
         } catch {
             isRequestingPermission = false
-            failSession(error, generation: generation)
+            failSession(error, generation: generation, fallback: failureStage)
         }
     }
 
@@ -624,6 +706,8 @@ final class ContinuousConversationCoordinator: ObservableObject {
         }
         isCapturePaused = false
         silenceStartedAt = nil
+        talkSession?.listening(layout: analyticsLayout)
+        record?.talkMilestones = talkSession?.milestones
     }
 
     private func startRecognition(
@@ -713,7 +797,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
             let duration = CMTimeGetSeconds(range.duration)
             guard duration.isFinite, duration > 0 else { continue }
             guard nextSequence < ConversationContentPolicy.maximumTurns else {
-                errorMessage = "This conversation reached 500 turns. End it and start a new conversation."
+                errorMessage = "This conversation reached 500 turns. Tap Stop twice to start a new one."
                 isEnding = true
                 state = .ending
                 endingTask = Task { @MainActor [weak self] in
@@ -735,6 +819,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
                 sequence: nextSequence,
                 range: range,
                 createdAt: Date(),
+                endpoint: .now,
                 speakTranslation: speakTranslation,
                 authorizedAtSpeechStart: utteranceWasAuthorized
             )))
@@ -788,10 +873,12 @@ final class ContinuousConversationCoordinator: ObservableObject {
                 failSession(error, generation: generation)
                 return
             }
+            var failureStage: UsageOutcome = .talkTranslationFailed
             do {
                 switch item {
                 case let .utterance(pending):
-                    try await processUtterance(pending, generation: generation)
+                    failureStage = .talkRecognitionFailed
+                    try await processUtterance(pending, generation: generation, failureStage: &failureStage)
                 case let .languageCorrection(turnID, transcript):
                     try await processLanguageCorrection(
                         turnID: turnID, transcript: transcript,
@@ -805,9 +892,12 @@ final class ContinuousConversationCoordinator: ObservableObject {
                 break
             } catch PipelineError.noSpeech {
                 logger.debug("Recognition returned no text for detected speech")
+                guard sessionGeneration == generation else { break }
+                talkSession?.failed(PipelineError.noSpeech, layout: analyticsLayout)
                 // A VAD boundary can legitimately contain no recognizer text.
             } catch {
                 guard sessionGeneration == generation else { break }
+                talkSession?.failed(error, layout: analyticsLayout, fallback: failureStage)
                 errorMessage = localizedMessage(for: error)
             }
             activeCorrectionTurnID = nil
@@ -844,7 +934,8 @@ final class ContinuousConversationCoordinator: ObservableObject {
 
     private func processUtterance(
         _ pending: PendingUtterance,
-        generation: UUID
+        generation: UUID,
+        failureStage: inout UsageOutcome
     ) async throws {
         defer {
             if sessionGeneration == generation { pendingDrafts[pending.sequence] = nil }
@@ -879,6 +970,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
                 alternateTranscript: alternate))
             return
         }
+        failureStage = .talkTranslationFailed
         let translatedText = try await translation.translate(
             sourceText,
             speaker: speaker,
@@ -915,7 +1007,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
             alternateTranscript: alternate
         )
         pendingDrafts[pending.sequence] = nil
-        commit(turn)
+        commit(turn, endpoint: pending.endpoint)
         logger.debug("Committed turn \(pending.sequence)")
         errorMessage = nil
 
@@ -939,6 +1031,8 @@ final class ContinuousConversationCoordinator: ObservableObject {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
+            guard sessionGeneration == generation else { return }
+            talkSession?.failed(error, layout: analyticsLayout)
             speakTranslations = false
             errorMessage = localizedMessage(for: error)
         }
@@ -1010,7 +1104,8 @@ final class ContinuousConversationCoordinator: ObservableObject {
             )
         )
         if isConversationPreview { access?.recordConversationPreviewUse() }
-        persistCurrentRecord(updatedAt: Date())
+        talkSession?.corrected(turnID, speaker: correctedSpeaker, layout: analyticsLayout)
+        persistCurrentRecord(updating: turns[index], correcting: true)
         errorMessage = nil
     }
 
@@ -1035,19 +1130,26 @@ final class ContinuousConversationCoordinator: ObservableObject {
         if !isConversationPreview { try access?.authorizeTranslation() }
     }
 
-    private func commit(_ turn: ConversationTurn) {
+    private func commit(_ turn: ConversationTurn, endpoint: ContinuousClock.Instant? = nil) {
         guard turns.count < ConversationContentPolicy.maximumTurns else { return }
         if isConversationPreview, !turn.translatedText.isEmpty { access?.recordConversationPreviewUse() }
         turns.append(turn)
         turns.sort { $0.sequence < $1.sequence }
-        persistCurrentRecord(updatedAt: Date())
+        if turn.warnings.contains(.unresolvedSpeaker) {
+            talkSession?.unresolvedTurn(turn.id)
+        } else {
+            talkSession?.committed(turn.id, speaker: turn.speaker, layout: analyticsLayout,
+                endpoint: endpoint)
+        }
+        persistCurrentRecord(updating: turn)
     }
 
-    private func persistCurrentRecord(updatedAt: Date) {
+    private func persistCurrentRecord(updating turn: ConversationTurn, correcting: Bool = false) {
+        record?.talkMilestones = talkSession?.milestones
         record?.turns = turns
-        record?.updatedAt = updatedAt
+        record?.updatedAt = Date()
         guard settings.value.saveHistoryOnDevice, let record else { return }
-        history.saveOnDevice(record, enabled: true)
+        history.saveTurn(turn, in: record, correcting: correcting)
     }
 
     private func scheduleCapturePause(generation: UUID) {
@@ -1066,6 +1168,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
             } catch {
                 self.capture.cancel()
                 if self.sessionGeneration == generation {
+                    self.talkSession?.failed(error, layout: self.analyticsLayout)
                     self.errorMessage = self.localizedMessage(for: error)
                 }
             }
@@ -1087,6 +1190,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
         } catch {
             capture.cancel()
             if sessionGeneration == generation {
+                talkSession?.failed(error, layout: analyticsLayout)
                 errorMessage = localizedMessage(for: error)
             }
         }
@@ -1148,6 +1252,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
             listeningPauseTask = nil
             draft = nil
             state = .paused(reason)
+            talkSession?.paused(reason == .user ? .talkUserPause : .talkSilencePause, layout: analyticsLayout)
         } catch is CancellationError {
             return
         } catch {
@@ -1245,7 +1350,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
     }
 
     private func recognitionFailed(_ error: Error, generation: UUID) {
-        failSession(error, generation: generation)
+        failSession(error, generation: generation, fallback: .talkRecognitionFailed)
     }
 
     private func captureFailed(_ message: String) {
@@ -1253,9 +1358,10 @@ final class ContinuousConversationCoordinator: ObservableObject {
         failSession(PipelineError.server(message), generation: sessionGeneration)
     }
 
-    private func failSession(_ error: Error, generation: UUID) {
+    private func failSession(_ error: Error, generation: UUID, fallback: UsageOutcome = .talkOtherError) {
         guard sessionGeneration == generation else { return }
         let message = localizedMessage(for: error)
+        talkSession?.failed(error, layout: analyticsLayout, fallback: fallback)
         stopImmediately(finalState: .failed(message), clearConversation: false)
         errorMessage = message
     }
@@ -1304,6 +1410,7 @@ final class ContinuousConversationCoordinator: ObservableObject {
             await detector.reset()
         }
         if clearConversation {
+            talkSession = nil
             turns = []
             record = nil
             nextSequence = 0

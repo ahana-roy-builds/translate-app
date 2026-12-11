@@ -27,6 +27,7 @@ SIMULATOR = [
     "LocalLingoTests/ContinuousSpeechRecognitionPolicyTests", "LocalLingoTests/LanguagePackManagerTests",
     "LocalLingoTests/EntityIntegrityTests", "LocalLingoTests/PlaybackCallbackStateTests",
     UI + "testTourMicStartsFocusedConversationAndEndRestoresBothLayouts",
+    UI + "testOpenSavedConversationInEachLayoutAndEndWithOriginalDefaults",
     UI + "testSubscriberCanSwitchConversationLayouts", UI + "testNewUserCanReachConversationBeforePaywall",
     UI + "testMissingLanguagesKeepTalkVisibleUntilSetupIsRequested",
     UI + "testTranslationOnlyWarningIsRecheckedWhenTheMicIsTapped",

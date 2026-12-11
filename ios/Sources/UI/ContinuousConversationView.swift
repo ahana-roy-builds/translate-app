@@ -43,9 +43,9 @@ struct ContinuousTalkPresentation {
 
     static func canEndSession(in state: ContinuousConversationState) -> Bool {
         switch state {
-        case .preparing, .listening, .catchingUp, .pausedForPlayback, .paused:
+        case .paused, .interrupted, .ended, .failed:
             true
-        case .idle, .pausing, .resuming, .ending, .ended, .interrupted, .failed:
+        case .idle, .preparing, .listening, .catchingUp, .pausedForPlayback, .pausing, .resuming, .ending:
             false
         }
     }
@@ -142,6 +142,7 @@ struct ContinuousConversationView: View {
     @State private var downloadPrompt: LanguagePair?
     @State private var confirmedDownload: LanguagePair?
     @State private var showingTour = false
+    @State private var tourPresenterReady = false
     @State private var startAfterTour = false
     @State private var languageFrame = CGRect.zero
     @State private var microphoneFrame = CGRect.zero
@@ -151,11 +152,18 @@ struct ContinuousConversationView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.scenePhase) private var scenePhase
-    @State private var bottomSeat: SpeakerSide = .traveler
+    private var displayedPair: LanguagePair { coordinator.displayedPair }
+    private var bottomSeat: SpeakerSide { coordinator.record?.bottomSeat ?? .traveler }
     @State private var languagePickerSide: SpeakerSide?
     @State private var showVoiceDetails = false
     @State private var showSafetyInformation = false
     @State private var recheckBeforeStarting = false
+    private struct ClearConfirmation: Equatable {
+        let conversationID: UUID
+        let deadline: ContinuousClock.Instant
+    }
+    private static let clearPrompt = "Tap Stop again to clear."
+    @State private var clearConfirmation: ClearConfirmation?
     @State private var showsPauseHint = false
     @AccessibilityFocusState private var statusFocused: Bool
 
@@ -193,9 +201,7 @@ struct ContinuousConversationView: View {
         .navigationTitle("Speak Duet")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if showsWaveLayout && coordinator.isRunning {
-                ToolbarItem(placement: .topBarLeading) { endConversationButton }
-            } else if usesToolbarLanguagePicker {
+            if usesToolbarLanguagePicker && !isFocusedOnConversation {
                 ToolbarItem(placement: .topBarLeading) {
                     languageHeader.frame(width: 260)
                 }
@@ -203,7 +209,6 @@ struct ContinuousConversationView: View {
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 speakerPreferenceButton
-                if !showsWaveLayout && coordinator.isRunning { endConversationButton }
                 overflowMenu
                     .disabled(coordinator.isReviewedPlaybackActive)
             }
@@ -228,7 +233,8 @@ struct ContinuousConversationView: View {
                 if isVisible && primaryActionEnabled { performPrimaryAction() }
             }
         }) {
-            ConversationTourView(languageFrame: languageFrame, microphoneFrame: microphoneFrame, contentBottom: contentBottom) { start in
+            ConversationTourView(languageFrame: languageFrame, microphoneFrame: microphoneFrame, contentBottom: contentBottom,
+                                 isInitialTour: onboarding.progress.tourPending == true) { start in
                 // The cover's presenter owns the dismissal animation.
                 withTransaction(\.disablesAnimations, true) {
                     onboarding.progress.tourPending = false
@@ -242,11 +248,18 @@ struct ContinuousConversationView: View {
         .onChange(of: shouldOfferTour, initial: true) { _, offer in
             if offer { showingTour = true }
         }
-        .task {
+        .task(id: isVisible ? displayedPair : nil) {
+            guard isVisible else { return }
             syncSpokenTranslationPreference()
-            guard scenePhase == .active else { return }
-            await languagePacks.checkIfNeeded(settings.value.pair)
+            guard scenePhase == .active, coordinator.state != .interrupted else { return }
+            await languagePacks.checkIfNeeded(displayedPair)
         }
+        .task(id: clearConfirmation) {
+            guard let pending = clearConfirmation else { return }
+            do { try await ContinuousClock().sleep(until: pending.deadline) } catch { return }
+            if clearConfirmation == pending { clearConfirmation = nil }
+        }
+        .onChange(of: stoppableConversationID) { _, _ in clearConfirmation = nil }
         .task(id: canCyclePauseHint) {
             showsPauseHint = false
             guard canCyclePauseHint else { return }
@@ -264,12 +277,14 @@ struct ContinuousConversationView: View {
         }
         .task(id: recheckBeforeStarting) {
             guard recheckBeforeStarting else { return }
-            let pair = settings.value.pair
+            let pair = displayedPair
             let strategy = settings.value.continuousTranslationStrategy
             let action = primaryAction
+            let conversationID = coordinator.record?.id
             await languagePacks.check(pair)
-            guard !Task.isCancelled, recheckBeforeStarting, scenePhase == .active,
-                  settings.value.pair == pair, settings.value.continuousTranslationStrategy == strategy,
+            guard !Task.isCancelled, recheckBeforeStarting, isVisible, scenePhase == .active,
+                  coordinator.record?.id == conversationID,
+                  displayedPair == pair, settings.value.continuousTranslationStrategy == strategy,
                   action == primaryAction else { return }
             recheckBeforeStarting = false
             confirmedSetupNeeded = !coreReady
@@ -277,12 +292,13 @@ struct ContinuousConversationView: View {
             else if canDownloadPair { downloadPrompt = pair }
         }
         .onDisappear {
+            clearConfirmation = nil
             recheckBeforeStarting = false
         }
-        .onChange(of: settings.value.pair) { _, _ in
-            bottomSeat = .traveler
+        .onChange(of: displayedPair) { _, _ in
             resetStartCheck()
         }
+        .onChange(of: coordinator.record?.id) { _, _ in resetStartCheck() }
         .onChange(of: settings.value.continuousTranslationStrategy) { _, _ in resetStartCheck() }
         .environmentObject(coordinator)
         .onChange(of: scenePhase) { _, phase in
@@ -305,12 +321,17 @@ struct ContinuousConversationView: View {
     }
 
     private var isFocusedOnConversation: Bool {
-        coordinator.isRunning && coordinator.state != .preparing
+        switch coordinator.state {
+        case .listening, .catchingUp, .pausedForPlayback, .pausing, .resuming:
+            true
+        case .idle, .preparing, .paused, .ending, .ended, .failed, .interrupted:
+            false
+        }
     }
 
     private var shouldOfferTour: Bool {
-        showsWaveLayout && isVisible && onboarding.progress.tourPending == true && coreReady
-            && !coordinator.isSessionActive && !microphoneFrame.isEmpty && !languageFrame.isEmpty
+        showsWaveLayout && isVisible && tourPresenterReady && onboarding.progress.tourPending == true && coreReady
+            && coordinator.record == nil && !coordinator.isSessionActive && !microphoneFrame.isEmpty && !languageFrame.isEmpty
     }
 
     private var showsWaveLayout: Bool {
@@ -334,8 +355,7 @@ struct ContinuousConversationView: View {
                     ZStack {
                         TalkWaveRibbon(phase: installingPair ? .resolving : wavePhase)
                             .allowsHitTesting(false)
-                        primaryMicrophoneButton(diameter: 60)
-                            .background(TranslatorTheme.softAccent, in: Circle().inset(by: -4))
+                        conversationControls(diameter: 60)
                     }
                     .padding(.horizontal, 16)
                     ViewThatFits(in: .vertical) {
@@ -344,7 +364,13 @@ struct ContinuousConversationView: View {
                     }
                     seat(bottomSeat)
                 }
+                .id(coordinator.record?.id)
             }
+        }
+        .background {
+            TourPresenterReadiness(isReady: $tourPresenterReady)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
         }
         .onChange(of: coordinator.turns.last?.id) { _, id in
             if id != nil, UIAccessibility.isVoiceOverRunning, let turn = coordinator.turns.last {
@@ -388,13 +414,19 @@ struct ContinuousConversationView: View {
 
     private func sessionStatus(_ status: String) -> some View {
         let hintVisible = canCyclePauseHint && showsPauseHint
+        let normalStatus = hintVisible ? "Tap to pause" : isListeningForPauseHint ? "Listening" : status
+        let confirming = clearConfirmation != nil && clearConfirmation?.conversationID == stoppableConversationID
         return ZStack {
+            if stoppableConversationID != nil {
+                Text(Self.clearPrompt).hidden().accessibilityHidden(true)
+            }
             if isListeningForPauseHint {
                 Text("Tap to pause").hidden().accessibilityHidden(true)
             }
-            Text(hintVisible ? "Tap to pause" : isListeningForPauseHint ? "Listening" : status)
+            Text(confirming ? Self.clearPrompt : normalStatus)
                 .contentTransition(.opacity)
                 .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: hintVisible)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: confirming)
                 .accessibilityFocused($statusFocused)
                 .accessibilityIdentifier("talk.session-status")
         }
@@ -411,7 +443,7 @@ struct ContinuousConversationView: View {
     }
 
     private func seat(_ side: SpeakerSide) -> some View {
-        let language = settings.value.pair.source(for: side)
+        let language = displayedPair.source(for: side)
         return TalkParticipantPanel(
             side: side, language: language, turns: coordinator.turns,
             pending: coordinator.pendingDrafts, live: coordinator.draft,
@@ -438,9 +470,10 @@ struct ContinuousConversationView: View {
 
     private var needsLanguageSetup: Bool {
         !coordinator.isSessionActive && !isCheckingInitialPair && !canOfferStart
+            && (coordinator.state != .interrupted || confirmedSetupNeeded)
     }
 
-    private var installingPair: Bool { languagePacks.activeOperation == .pair(settings.value.pair) }
+    private var installingPair: Bool { languagePacks.activeOperation == .pair(displayedPair) }
 
     private var canDownloadPair: Bool {
         needsLanguageSetup && !languagePacks.isWorking && !languagePacks.readiness.coreUnavailable
@@ -458,6 +491,7 @@ struct ContinuousConversationView: View {
     private var languageSetupLink: some View {
         if languagePacks.readiness.manualOnlyReady {
             Button {
+                guard coordinator.record == nil || coordinator.authorizeListening() else { return }
                 if !voicesReady { settings.value.autoSpeak = false }
                 openManualConversation()
             } label: {
@@ -465,12 +499,12 @@ struct ContinuousConversationView: View {
                       systemImage: "mic.badge.plus")
             }
         } else if languagePacks.readiness.coreUnavailable {
-            Text("Choose another language to use this iPhone.").font(.subheadline)
+            Text(coordinator.record == nil ? "Choose another language to use this iPhone." : "Tap Stop twice to clear this conversation and choose another language.").font(.subheadline)
         } else if canDownloadPair {
             if let error = languagePacks.errorMessage { Text(error).font(.caption) }
             Button {
-                if languagePacks.errorMessage == nil { downloadPrompt = settings.value.pair }
-                else { installPair(settings.value.pair) }
+                if languagePacks.errorMessage == nil { downloadPrompt = displayedPair }
+                else { installPair(displayedPair) }
             } label: {
                 Label(languagePacks.errorMessage == nil ? downloadTitle : "Try again", systemImage: "arrow.down.circle")
             }
@@ -482,7 +516,7 @@ struct ContinuousConversationView: View {
     private var downloadTitle: String { "Download \(languagePacks.readiness.downloadLanguages)" }
 
     private func installPair(_ pair: LanguagePair) {
-        guard pair == settings.value.pair, !languagePacks.isWorking else { return }
+        guard pair == displayedPair, !languagePacks.isWorking else { return }
         confirmedSetupNeeded = true
         Task { await languagePacks.install(pair) }
     }
@@ -551,26 +585,26 @@ struct ContinuousConversationView: View {
     }
 
     private func languagePickerButton(for side: SpeakerSide, leading: Bool) -> some View {
-        let language = settings.value.pair.source(for: side)
+        let language = displayedPair.source(for: side)
         return Button {
             openLanguagePicker(for: side)
         } label: {
             if showsWaveLayout {
                 HStack(spacing: 5) {
                     Text(language.nativeName).font(.headline).lineLimit(2)
-                    Image(systemName: "chevron.down").font(.caption2.bold())
+                    if coordinator.record == nil { Image(systemName: "chevron.down").font(.caption2.bold()) }
                 }
                 .foregroundStyle(TranslatorTheme.accent)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: leading ? .leading : .trailing)
                 .contentShape(Rectangle())
             } else {
-                languageTile(nativeName: language.nativeName, displayName: language.displayName, isInteractive: true)
+                languageTile(nativeName: language.nativeName, displayName: language.displayName, isInteractive: coordinator.record == nil)
             }
         }
         .buttonStyle(.plain)
         .disabled(pairControlsDisabled)
         .accessibilityLabel("\(leading ? "First" : "Second") language, \(language.displayName)")
-        .accessibilityHint("Opens the language picker")
+        .accessibilityHint(coordinator.record == nil ? "Opens the language picker" : "")
         .accessibilityIdentifier(leading ? "talk.traveler-language" : "talk.partner-language")
     }
 
@@ -644,13 +678,14 @@ struct ContinuousConversationView: View {
         ContinuousTranscriptView(
             turns: coordinator.turns,
             draft: visibleDraft,
-            pair: settings.value.pair,
+            pair: displayedPair,
             allowsLanguageCorrection: coordinator.canRequestLanguageCorrection,
             reviewedPlaybackTurnID: coordinator.reviewedPlaybackTurnID,
             canReplayTranslation: coordinator.canReplayTranslation,
             onSwapLanguage: coordinator.swapLanguage,
             onReplayTranslation: coordinator.replayTranslation
         )
+        .id(coordinator.record?.id)
     }
 
     private var controlDock: some View {
@@ -663,7 +698,7 @@ struct ContinuousConversationView: View {
                     .padding(.horizontal)
             }
 
-            primaryMicrophoneButton(diameter: 76)
+            conversationControls(diameter: 76)
                 .frame(height: 78)
 
             sessionStatus(coordinator.statusText)
@@ -700,11 +735,54 @@ struct ContinuousConversationView: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { microphoneFrame = $0 }
     }
 
-    private var endConversationButton: some View {
-        Button("End", role: .destructive) { coordinator.endSession() }
-            .disabled(!canEndSession)
-            .accessibilityLabel("End conversation")
-            .accessibilityIdentifier("talk.end")
+    private func conversationControls(diameter: CGFloat) -> some View {
+        ZStack {
+            primaryMicrophoneButton(diameter: diameter)
+                .background {
+                    if showsWaveLayout { Circle().inset(by: -4).fill(TranslatorTheme.softAccent) }
+                }
+            if let id = stoppableConversationID {
+                Button { stopTapped(in: id) } label: {
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(TranslatorTheme.stop)
+                        .frame(width: 16, height: 16)
+                        .frame(width: 44, height: 44)
+                        .background(TranslatorTheme.card, in: Circle())
+                        .overlay { Circle().strokeBorder(TranslatorTheme.stop.opacity(0.4)) }
+                        .background(TranslatorTheme.canvas, in: Circle().inset(by: -4))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Stop conversation")
+                .accessibilityHint(clearConfirmation == nil ? "Shows a prompt to clear this conversation" : Self.clearPrompt)
+                .accessibilityIdentifier("talk.end")
+                .offset(x: diameter / 2 + 14 + 22)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var stoppableConversationID: UUID? {
+        guard isVisible, scenePhase == .active, !coordinator.isReviewedPlaybackActive,
+              ContinuousTalkPresentation.canEndSession(in: coordinator.state) else { return nil }
+        return coordinator.record?.id
+    }
+
+    private func stopTapped(in id: UUID) {
+        guard stoppableConversationID == id else { return }
+        let now = ContinuousClock.now
+        if let pending = clearConfirmation, pending.conversationID == id, now < pending.deadline {
+            clearConfirmation = nil
+            Task { @MainActor in
+                guard stoppableConversationID == id else { return }
+                await coordinator.endConversation()
+            }
+        } else {
+            clearConfirmation = ClearConfirmation(conversationID: id, deadline: now.advanced(by: .seconds(5)))
+            if UIAccessibility.isVoiceOverRunning {
+                UIAccessibility.post(notification: .announcement, argument: Self.clearPrompt)
+            }
+        }
     }
 
     private var speakerPreferenceButton: some View {
@@ -729,6 +807,12 @@ struct ContinuousConversationView: View {
 
     private var overflowMenu: some View {
         Menu {
+            if !isFocusedOnConversation, let record = coordinator.record, !record.turns.isEmpty {
+                ShareLink(item: HistoryStore.exportText(record)) {
+                    Label("Share conversation", systemImage: "square.and.arrow.up")
+                }
+                .accessibilityIdentifier("history.share")
+            }
             if coordinator.isRunning {
                 if showsWaveLayout {
                     Button("Switch sides", systemImage: "arrow.left.arrow.right", action: swapLanguagePair)
@@ -740,6 +824,7 @@ struct ContinuousConversationView: View {
                 } label: {
                     Label("Use my default language", systemImage: "person.crop.circle")
                 }
+                .disabled(coordinator.record != nil)
                 NavigationLink(value: TalkDestination.manual) {
                     Label("Manual Conversation", systemImage: "mic.badge.plus")
                 }
@@ -790,8 +875,8 @@ struct ContinuousConversationView: View {
     }
 
     private func languagePicker(for side: SpeakerSide) -> some View {
-        let selected = settings.value.pair.source(for: side)
-        let choices = LocalConversationLanguagePolicy.availableLanguages(replacing: side, in: settings.value.pair)
+        let selected = displayedPair.source(for: side)
+        let choices = LocalConversationLanguagePolicy.availableLanguages(replacing: side, in: displayedPair)
         return NavigationStack {
             List {
                 Section {
@@ -900,9 +985,9 @@ struct ContinuousConversationView: View {
     private var canOfferStart: Bool {
         if coreReady { return true }
         let readiness = languagePacks.readiness
-        return !confirmedSetupNeeded && readiness.pair == settings.value.pair
+        return !confirmedSetupNeeded && readiness.pair == displayedPair
             && readiness.translationStrategy == settings.value.continuousTranslationStrategy
-            && ContinuousModePolicy.supports(settings.value.pair)
+            && ContinuousModePolicy.supports(displayedPair)
             && readiness.listenTraveler == .ready && readiness.listenLocal == .ready && readiness.listenPair == .ready
     }
 
@@ -914,7 +999,7 @@ struct ContinuousConversationView: View {
     private var primaryActionEnabled: Bool {
         if canDownloadPair { return true }
         return !recheckBeforeStarting && !coordinator.isReviewedPlaybackActive
-            && (coordinator.state != .interrupted || (canOfferStart && !languagePacks.isWorking))
+            && (coordinator.state != .interrupted || (!languagePacks.isWorking && (canOfferStart || !confirmedSetupNeeded)))
             && ContinuousTalkPresentation.isPrimaryActionEnabled(
             primaryAction,
             coreReady: canOfferStart,
@@ -952,9 +1037,9 @@ struct ContinuousConversationView: View {
 
     private var primaryActionHint: String {
         let languageNames = ContinuousModePolicy.languageNames(
-            for: settings.value.pair
+            for: displayedPair
         )
-        if !canOfferStart, primaryAction == .start || primaryAction == .retry || coordinator.state == .interrupted {
+        if !canOfferStart, primaryAction == .start || primaryAction == .retry || (coordinator.state == .interrupted && confirmedSetupNeeded) {
             return "Download offline support for \(languageNames) first"
         }
         return switch primaryAction {
@@ -972,9 +1057,11 @@ struct ContinuousConversationView: View {
     }
 
     private func performPrimaryAction() {
+        clearConfirmation = nil
+        if coordinator.state == .interrupted && !coordinator.authorizeListening() { return }
         if canDownloadPair {
-            downloadPrompt = settings.value.pair
-        } else if !coreReady, canOfferStart, primaryAction == .start || primaryAction == .retry || coordinator.state == .interrupted {
+            downloadPrompt = displayedPair
+        } else if !coreReady, coordinator.state == .interrupted || (canOfferStart && (primaryAction == .start || primaryAction == .retry)) {
             recheckBeforeStarting = true
         } else {
             performReadyAction()
@@ -985,14 +1072,15 @@ struct ContinuousConversationView: View {
         switch primaryAction {
         case .start:
             syncSpokenTranslationPreference()
-            coordinator.start(pair: settings.value.pair)
+            coordinator.start(pair: displayedPair)
         case .pause:
             coordinator.pauseSession()
         case .resume:
+            syncSpokenTranslationPreference()
             coordinator.resumeSession()
         case .retry:
             syncSpokenTranslationPreference()
-            coordinator.retrySession(pair: settings.value.pair)
+            coordinator.retrySession(pair: displayedPair)
         case .unavailable:
             break
         }
@@ -1003,10 +1091,6 @@ struct ContinuousConversationView: View {
             state: coordinator.state,
             hasTurns: !coordinator.turns.isEmpty
         )
-    }
-
-    private var canEndSession: Bool {
-        ContinuousTalkPresentation.canEndSession(in: coordinator.state)
     }
 
     private var emptyStateTitle: String {
@@ -1068,7 +1152,7 @@ struct ContinuousConversationView: View {
     }
 
     private var isCheckingInitialPair: Bool {
-        !languagePacks.isWorking && (languagePacks.readiness.pair != settings.value.pair
+        !languagePacks.isWorking && (languagePacks.readiness.pair != displayedPair
             || languagePacks.readiness.translationStrategy != settings.value.continuousTranslationStrategy
             || languagePacks.readiness.listenTraveler == .checking)
     }
@@ -1092,22 +1176,22 @@ struct ContinuousConversationView: View {
 
     private var coreReady: Bool {
         languagePacks.readiness.translationStrategy == settings.value.continuousTranslationStrategy
-            && ContinuousModePolicy.isReady(pair: settings.value.pair, readiness: languagePacks.readiness)
+            && ContinuousModePolicy.isReady(pair: displayedPair, readiness: languagePacks.readiness)
     }
 
     private var voicesReady: Bool {
-        languagePacks.readiness.pair == settings.value.pair
+        languagePacks.readiness.pair == displayedPair
             && languagePacks.readiness.speakTraveler == .ready
             && languagePacks.readiness.speakLocal == .ready
     }
 
     private var pairSupportsOnline: Bool {
         capabilities.onlineFeaturesEnabled
-            && OnlineLanguagePolicy.supports(settings.value.pair)
+            && OnlineLanguagePolicy.supports(displayedPair)
     }
 
     private var canStartManualConversation: Bool {
-        guard languagePacks.readiness.pair == settings.value.pair else {
+        guard languagePacks.readiness.pair == displayedPair else {
             return false
         }
         if !pairSupportsOnline {
@@ -1134,7 +1218,7 @@ struct ContinuousConversationView: View {
     }
 
     private var pairControlsDisabled: Bool {
-        coordinator.isSessionActive || languagePacks.isWorking || recheckBeforeStarting
+        coordinator.record != nil || coordinator.isSessionActive || languagePacks.isWorking || recheckBeforeStarting
     }
 
     private func openLanguagePicker(for side: SpeakerSide) {
@@ -1147,8 +1231,8 @@ struct ContinuousConversationView: View {
         for side: SpeakerSide
     ) {
         languagePickerSide = nil
-        guard language != settings.value.pair.source(for: side),
-              let pair = settings.value.pair.replacing(side, with: language),
+        guard language != displayedPair.source(for: side),
+              let pair = displayedPair.replacing(side, with: language),
               LocalConversationLanguagePolicy.supports(pair) else {
             return
         }
@@ -1163,16 +1247,16 @@ struct ContinuousConversationView: View {
         if canFlipSeats {
             // Move readers and their history together while the audio session
             // keeps its original speaker identities and playback direction.
-            bottomSeat = bottomSeat.other
+            coordinator.switchSeats()
         } else {
-            applyLanguagePair(settings.value.pair.swapped)
+            applyLanguagePair(displayedPair.swapped)
         }
     }
 
     private func applyLanguagePair(_ pair: LanguagePair) {
         guard !pairControlsDisabled,
               LocalConversationLanguagePolicy.supports(pair),
-              pair != settings.value.pair else {
+              pair != displayedPair else {
             return
         }
         coordinator.cancelSession()

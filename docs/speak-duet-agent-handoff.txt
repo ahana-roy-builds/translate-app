@@ -76,7 +76,8 @@ BUILD AND RUN ON THIS MAC
   3. The project definition is ios/project.yml. XcodeGen generates the Xcode
      project from the source directories. The SwiftPM Package.resolved file
      under the generated workspace is tracked. The linked package products
-     are FirebaseAuth and GoogleSignIn.
+     include FirebaseAuth, GoogleSignIn and FirebaseAnalyticsCore. See
+     docs/speak-duet-analytics.md for consent and TestFlight verification.
 
 Tool versions observed on this Mac: Xcode 27.1 and XcodeGen 2.45.4. Debug and
 Commerce have distinct app identities here: com.ahanaroy.locallingo.debug for

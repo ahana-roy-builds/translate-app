@@ -12,6 +12,7 @@ final class AppContainer: ObservableObject {
     let subscription: SubscriptionManager
     let access: TranslationAccessManager
     let onboarding: OnboardingStore
+    let analytics: ProductAnalytics
     let authentication: AuthenticationManager
     let network: NetworkStatus
     let history: HistoryStore
@@ -32,9 +33,10 @@ final class AppContainer: ObservableObject {
                 defaults.removePersistentDomain(forName: "SpeakDuet.UITests")
             }
             let subscribed = ProcessInfo.processInfo.arguments.contains("SpeakDuet.UITests.subscribed")
-            subscription = SubscriptionManager(isEnabled: capabilities.subscriptionsEnabled, entitlementLoader: {
-                subscribed ? ProEntitlement(state: .active, expirationDate: .distantFuture) : ProEntitlement()
-            })
+            let entitlement = subscribed
+                ? ProEntitlement(state: .active, expirationDate: Date.now.addingTimeInterval(30 * 86_400))
+                : ProEntitlement()
+            subscription = SubscriptionManager(isEnabled: capabilities.subscriptionsEnabled, defaults: defaults, entitlementLoader: { entitlement })
         } else {
             defaults = .standard
             subscription = SubscriptionManager(isEnabled: capabilities.subscriptionsEnabled)
@@ -53,9 +55,34 @@ final class AppContainer: ObservableObject {
 #endif
         self.access = access
         onboarding = OnboardingStore(defaults: defaults)
+        let reporter: (any UsageReporting)?
+#if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("SpeakDuet.UITests") {
+            reporter = UITestUsageReporter()
+        } else {
+            reporter = capabilities.accountsEnabled ? FirebaseUsageReporter(onboardingFinished: onboarding.isComplete) : nil
+        }
+#else
+        reporter = capabilities.accountsEnabled ? FirebaseUsageReporter(onboardingFinished: onboarding.isComplete) : nil
+#endif
+        analytics = ProductAnalytics(defaults: defaults, reporter: reporter, onboardingFinished: onboarding.isComplete)
+        subscription.analytics = analytics
         authentication = AuthenticationManager(isEnabled: capabilities.accountsEnabled)
         let network = NetworkStatus()
+#if DEBUG
+        let history: HistoryStore
+        if ProcessInfo.processInfo.arguments.contains("SpeakDuet.UITests"),
+           let fixture = ProcessInfo.processInfo.environment["SPEAK_DUET_UI_HISTORY"],
+           let record = try? JSONDecoder().decode(ConversationRecord.self, from: Data(fixture.utf8)) {
+            history = HistoryStore(local: LocalHistoryStore(inMemory: true))
+            settings.value.saveHistoryOnDevice = true
+            history.saveOnDevice(record, enabled: true)
+        } else {
+            history = HistoryStore()
+        }
+#else
         let history = HistoryStore()
+#endif
         let speech = AppleSpeechRecognitionEngine()
         let translation = AppleTranslationEngine()
         let synthesis = AppleSpeechSynthesisEngine()
@@ -118,6 +145,8 @@ final class AppContainer: ObservableObject {
             history: history,
             access: access
         )
+        conversation.analytics = analytics
+        continuousConversation.analytics = analytics
     }
 }
 
@@ -148,6 +177,9 @@ private final class UITestLanguageAssets: SpeechAssetManaging, TranslationEngine
     }
 
     func installAssets(locale: Locale, onProgress: @escaping @MainActor (Double) -> Void) async throws {
+        if ProcessInfo.processInfo.arguments.contains("SpeakDuet.UITests.captureSetup") {
+            try await Task.sleep(for: .seconds(3))
+        }
         if locale == AppLanguage.frenchFrance.locale && failNextFrenchInstall {
             failNextFrenchInstall = false
             throw PipelineError.assetsUnavailable("The download was interrupted.")

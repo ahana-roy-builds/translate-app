@@ -2,10 +2,13 @@
 
 For the new Speak Duet Commerce configuration, optional Apple/Google account
 identity is processed by the chosen provider and Firebase Authentication.
-Only FirebaseAuth is linked; settings and conversation history are not synced.
+Settings and conversation history stay on the device. At the end of onboarding users confirm two independent GA4 choices. Basic Analytics starts selected and uses denied analytics storage when Advanced Analytics is off. Advanced Analytics starts off and grants analytics storage when enabled. Disabling both stops collection. The app sends no conversation content or account ID through either path. See the [reporting guide](speak-duet-analytics.md).
 Account deletion is available in Settings and is independent of Apple billing.
 The app-owned Commerce privacy manifest declares name, email address, and user
-ID for app functionality without tracking. The bundled Google Sign-In and
+ID for app functionality. It also declares the Analytics app-instance identifier,
+coarse location, product interaction, performance and diagnostic measurements,
+and purchase history. Analytics events can be linked to an installation. The app
+supplies no account identifier to Analytics and declares no tracking. The bundled Google Sign-In and
 Firebase Auth manifests also declare provider diagnostic, identifier, usage,
 and other data. Their full disclosure inventory is in the
 [Speak Duet TestFlight tracker](speak-duet-testflight.md#privacy-disclosure-inventory).

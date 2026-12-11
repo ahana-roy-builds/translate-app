@@ -118,5 +118,72 @@ class PublicPrivacyPolicyTests(unittest.TestCase):
         self.assertEqual(manifest["NSPrivacyTrackingDomains"], [])
 
 
+class SpeakDuetPolicyTests(unittest.TestCase):
+    def setUp(self) -> None:
+        policy = ROOT / "distribution/speak-duet/privacy.html"
+        parser = PolicyHTMLParser()
+        parser.feed(policy.read_text(encoding="utf-8"))
+        self.visible = " ".join(" ".join(parser.text).lower().split())
+        self.links = parser.links
+
+    def test_commerce_policy_explains_usage_sharing_and_sdk_collection(self) -> None:
+        for disclosure in (
+            "advanced analytics starts off", "share usage data", "basic analytics starts selected",
+            "after you finish setup", "finish without sharing", "individual events", "settings",
+            "deny analytics storage", "store a persistent installation id", "if you enable both options",
+            "no audio", "account user id", "app-instance id", "masked ip",
+            "automatically record app store purchases", "idfa", "idfv",
+            "linked to google analytics 4", "standard properties offer 2 or 14 months",
+            "if events are exported", "standard aggregate reports",
+        ):
+            with self.subTest(disclosure=disclosure):
+                self.assertIn(disclosure, self.visible)
+        self.assertIn("https://support.google.com/analytics/answer/10285841", self.links)
+        self.assertIn("https://policies.google.com/privacy/partners", self.links)
+
+    def test_microphone_permission_and_on_device_speech_processing(self) -> None:
+        self.assertIn("asks for microphone access", self.visible)
+        self.assertIn("turns your speech into text on your iphone", self.visible)
+        self.assertIn("settings → privacy & security → microphone", self.visible)
+        self.assertNotRegex(self.visible, r"speech[- ]recognition permissions?")
+
+    def test_legacy_controls_and_upgrades_are_distinguished(self) -> None:
+        for disclosure in (
+            "share detailed analytics", "matching firebase configuration",
+            "share basic usage counts", "without its service address",
+            "enabled app store market", "random packet id", "no persistent installation id",
+            "keeps its detailed analytics choice", "new basic analytics switch stays off",
+            "discards the old counter preference and any unsent counts",
+            "before finishing setup, google analytics stays off",
+        ):
+            with self.subTest(disclosure=disclosure):
+                self.assertIn(disclosure, self.visible)
+
+    def test_apple_translation_and_testflight_are_separate_from_optional_analytics(self) -> None:
+        for disclosure in (
+            "app identifier and the source and target languages",
+            "exclude the original and translated text",
+            "testflight automatically shares crash logs and usage information",
+            "even if both speak duet analytics switches are off", "public link",
+            "apple keeps beta feedback for one year", "until the relevant bugs are resolved",
+        ):
+            with self.subTest(disclosure=disclosure):
+                self.assertIn(disclosure, self.visible)
+        self.assertIn("https://developer.apple.com/documentation/translation/translationsession", self.links)
+        self.assertIn("https://www.apple.com/legal/privacy/data/en/test-flight/", self.links)
+
+    def test_account_retention_deletion_and_beta_contact(self) -> None:
+        for disclosure in (
+            "logged ip addresses for a few weeks", "live systems and backups within 180 days",
+            "disconnects google access before deleting the firebase account",
+            "earlier builds sign out of google locally", "information → app details",
+            "send beta feedback", "portable copy", "withdraw consent",
+        ):
+            with self.subTest(disclosure=disclosure):
+                self.assertIn(disclosure, self.visible)
+        self.assertIn("https://firebase.google.com/support/privacy", self.links)
+        self.assertIn("https://ico.org.uk/make-a-complaint/", self.links)
+
+
 if __name__ == "__main__":
     unittest.main()

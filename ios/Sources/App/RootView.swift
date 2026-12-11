@@ -7,9 +7,26 @@ enum TalkDestination: Hashable { case manual, languagePacks, settings, shareApp,
 struct AppNavigation {
     enum Tab { case talk, split, history }
 
-    var selection: Tab = .split
+    var lastConversationTab: Tab = .split
+    var selection: Tab = .split {
+        didSet { if selection != .history { lastConversationTab = selection } }
+    }
     var talkPath: [TalkDestination] = []
     var splitPath: [TalkDestination] = []
+
+    var visibleLayout: UsageLayout? {
+        let path: [TalkDestination]
+        switch selection {
+        case .history: return nil
+        case .talk: path = talkPath
+        case .split: path = splitPath
+        }
+        switch path.last {
+        case nil: return selection == .talk ? .sideBySide : .faceToFace
+        case .manual: return .manual
+        default: return nil
+        }
+    }
 
     var showsConversation: Bool {
         switch selection {
@@ -30,6 +47,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var navigation = AppNavigation()
     @State private var confirmedSetupNeeded = false
+    @State private var downloadConsentRevision: Int?
 
     init(container: AppContainer) {
         _container = ObservedObject(wrappedValue: container)
@@ -38,6 +56,17 @@ struct RootView: View {
         _onboarding = ObservedObject(wrappedValue: container.onboarding)
         _access = ObservedObject(wrappedValue: container.access)
         _continuous = ObservedObject(wrappedValue: container.continuousConversation)
+    }
+
+    private var baseScreen: CountedScreen? {
+        guard onboarding.isComplete else { return nil }
+        if navigation.selection == .history { return .history }
+        switch navigation.visibleLayout {
+        case .faceToFace: return .faceToFace
+        case .sideBySide: return .sideBySide
+        case .manual: return .manual
+        case nil: return nil
+        }
     }
 
     var body: some View {
@@ -60,14 +89,40 @@ struct RootView: View {
         .sheet(isPresented: $access.requestsPaywall, onDismiss: access.paywallDidDismiss) {
             SpeakDuetSubscriptionView(subscription: container.subscription, access: access)
         }
+        .onReceive(container.history.didDelete) { id in
+            if let current = continuous.record, id == nil || id == current.id {
+                continuous.cancelSession()
+            }
+        }
         .preferredColorScheme(settings.value.appearance.colorScheme)
         .onChange(of: settings.value.continuousTranslationStrategy) { _, _ in
-            Task { await languagePacks.check(settings.value.pair) }
+            Task { await languagePacks.check(continuous.displayedPair) }
+        }
+        .onChange(of: onboarding.isComplete ? navigation.visibleLayout : nil, initial: true) { _, layout in
+            guard let layout else { return }
+            continuous.analyticsLayout = layout
+            container.analytics.record(.layoutOpened, layout: layout)
+        }
+        .onReceive(languagePacks.pairDownload) { update in
+            let analytics = container.analytics
+            if let outcome = update.outcome {
+                defer { downloadConsentRevision = nil }
+                guard downloadConsentRevision == analytics.consentRevision else { return }
+                analytics.record(.pairDownloadFinished, pair: update.pair, outcome: outcome)
+            } else {
+                downloadConsentRevision = analytics.isEnabled ? analytics.consentRevision : nil
+                analytics.record(.pairDownloadStarted, pair: update.pair)
+            }
         }
         .onChange(of: onboarding.isComplete && navigation.showsConversation && scenePhase == .active, initial: true) { _, active in
             continuous.handleSceneActivity(isActive: active)
         }
-
+        .onChange(of: baseScreen, initial: true) { _, screen in container.analytics.basic?.showBase(screen) }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .background { container.analytics.basic?.backgrounded() }
+        }
+        .environment(\.basicUsageCounts, container.analytics.basic)
+        .environmentObject(container.analytics)
     }
 
     private func supportedApp(viewportCenterY: CGFloat) -> some View {
@@ -80,7 +135,14 @@ struct RootView: View {
             }
             Tab("History", systemImage: "clock", value: AppNavigation.Tab.history) {
                 NavigationStack {
-                    HistoryView(store: container.history, settings: settings)
+                    HistoryView(store: container.history, settings: settings) { saved in
+                        continuous.openConversation(saved)
+                        confirmedSetupNeeded = false
+                        let tab = navigation.lastConversationTab
+                        container.analytics.record(.historyOpened, layout: tab == .split ? .faceToFace : .sideBySide)
+                        if tab == .split { navigation.splitPath = [] } else { navigation.talkPath = [] }
+                        navigation.selection = tab
+                    }
                         .toolbar {
                             ToolbarItem(placement: .topBarTrailing) {
                                 Menu {
@@ -106,7 +168,7 @@ struct RootView: View {
         ) { _ in
             Task {
                 container.languagePacks.invalidateCatalog()
-                await container.languagePacks.check(container.settings.value.pair)
+                await container.languagePacks.check(continuous.displayedPair)
             }
         }
     }
@@ -129,7 +191,10 @@ struct RootView: View {
     private func destination(_ route: TalkDestination) -> some View {
         switch route {
         case .manual:
-            ConversationView(orchestrator: container.conversation, settings: settings, capabilities: container.capabilities)
+            ConversationView(orchestrator: container.conversation, settings: settings, capabilities: container.capabilities,
+                             continuing: continuous.record) { updated in
+                if continuous.record?.id == updated.id { continuous.openConversation(updated, fromHistory: false) }
+            }
         case .languagePacks:
             LanguagePacksView(manager: languagePacks, settings: settings)
         case .pairMode:
