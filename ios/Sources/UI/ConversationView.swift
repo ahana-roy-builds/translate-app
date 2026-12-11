@@ -27,6 +27,9 @@ struct ConversationView: View {
                             ForEach(ConversationLayout.allCases) { Text($0.title).tag($0) }
                         }
                     }
+                    NavigationLink(value: TalkDestination.pairMode) {
+                        Label("Pair Mode", systemImage: "iphone.gen3.radiowaves.left.and.right")
+                    }
                     ShareSpeakDuetMenuItem()
                     Button("Type instead", systemImage: "keyboard") { showTypedInput = true }
                         .disabled(!orchestrator.state.acceptsMicrophoneTap)

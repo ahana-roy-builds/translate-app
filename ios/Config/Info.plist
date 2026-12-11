@@ -12,6 +12,8 @@
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>LSRequiresIPhoneOS</key><true/>
+    <key>NSLocalNetworkUsageDescription</key><string>Speak Duet connects to a nearby iPhone to send translated text in Pair Mode.</string>
+    <key>NSBonjourServices</key><array><string>_speak-duet._tcp</string></array>
     <key>NSMicrophoneUsageDescription</key><string>$(MICROPHONE_USAGE_DESCRIPTION)</string>
     <key>NSSpeechRecognitionUsageDescription</key><string>Speak Duet converts speech into text on this device so it can translate your conversation.</string>
     <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>

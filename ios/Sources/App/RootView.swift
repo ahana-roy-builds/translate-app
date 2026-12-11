@@ -2,7 +2,7 @@ import AVFoundation
 import SwiftUI
 import Translation
 
-enum TalkDestination: Hashable { case manual, languagePacks, settings, shareApp }
+enum TalkDestination: Hashable { case manual, languagePacks, settings, shareApp, pairMode }
 
 struct AppNavigation {
     enum Tab { case talk, split, history }
@@ -132,6 +132,8 @@ struct RootView: View {
             ConversationView(orchestrator: container.conversation, settings: settings, capabilities: container.capabilities)
         case .languagePacks:
             LanguagePacksView(manager: languagePacks, settings: settings)
+        case .pairMode:
+            PairedConversationView(language: settings.value.defaultLanguage, access: access)
         case .shareApp:
             ShareSpeakDuetView()
         case .settings:

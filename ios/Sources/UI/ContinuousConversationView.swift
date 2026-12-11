@@ -755,6 +755,9 @@ struct ContinuousConversationView: View {
                     Label("Privacy & Safety", systemImage: "hand.raised")
                 }
             }
+            NavigationLink(value: TalkDestination.pairMode) {
+                Label("Pair Mode", systemImage: "iphone.gen3.radiowaves.left.and.right")
+            }
             ShareSpeakDuetMenuItem()
             NavigationLink(value: TalkDestination.settings) {
                 Label("Settings", systemImage: "gearshape")
