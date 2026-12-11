@@ -73,11 +73,11 @@ struct HistoryView: View {
                 .accessibilityHint("Opens the conversation with listening paused")
                 .contextMenu {
                     Button {
-                        UIPasteboard.general.string = store.exportText(conversation)
+                        UIPasteboard.general.string = HistoryStore.exportText(conversation)
                     } label: {
                         Label("Copy conversation", systemImage: "doc.on.doc")
                     }
-                    ShareLink(item: store.exportText(conversation)) {
+                    ShareLink(item: HistoryStore.exportText(conversation)) {
                         Label("Export to Notes…", systemImage: "note.text")
                     }
                 }
