@@ -156,7 +156,7 @@ final class TalkAnalyticsSession {
 }
 
 // Only live conversations need these local IDs to deduplicate corrections and layout hand-offs.
-// Nothing identifying a conversation or speaker goes into a CountPacket.
+// Nothing identifying a conversation or speaker is sent with a counter.
 @MainActor
 private final class BasicConversationCounts {
     private static let sessions = NSMapTable<NSUUID, BasicConversationCounts>.strongToWeakObjects()
@@ -203,7 +203,6 @@ private final class BasicConversationCounts {
         guard fresh, speakers[id] == nil else { return }
         if speakers.isEmpty {
             counts.countConversation(.firstTranslation)
-            counts.milestone(.firstTranslation)
         }
         speakers[id] = speaker
         if !didTranslateBoth && speakers.values.contains(speaker.other) {

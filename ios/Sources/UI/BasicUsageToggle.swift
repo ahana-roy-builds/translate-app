@@ -4,18 +4,40 @@ extension EnvironmentValues {
     @Entry var basicUsageCounts: BasicUsageCounts?
 }
 
-struct BasicUsageToggle: View {
-    @ObservedObject var counts: BasicUsageCounts
-    let identifier: String
+struct AnalyticsSwitchList: View {
+    @Binding var basic: Bool
+    @Binding var advanced: Bool
+    let location: String
+    @State private var showsDetails = false
+
+    private var policyURL: URL? {
+        guard let text = Bundle.main.object(forInfoDictionaryKey: "PRIVACY_POLICY_URL") as? String,
+              var components = URLComponents(string: text), components.scheme == "https" else { return nil }
+        components.fragment = "analytics"
+        return components.url
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Toggle("Share basic usage counts", isOn: Binding(get: { counts.enabled }, set: counts.choose))
-                .font(.headline)
-                .accessibilityIdentifier(identifier)
-            Text("Help us count screen visits and successful conversations. Counts exclude audio, text and language pairs.")
-                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Group {
+            Toggle("Basic Analytics", isOn: $basic)
+                .accessibilityIdentifier("\(location).basicCounts")
+                .frame(minHeight: 48)
+            Toggle("Advanced Analytics", isOn: $advanced)
+                .accessibilityIdentifier("\(location).usageSharing")
+                .frame(minHeight: 48)
+            DisclosureGroup("Privacy details", isExpanded: $showsDetails) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("With Basic, Google receives individual events, such as opening History, so we can count how often features are used.")
+                    Text("With Advanced, Google uses an installation ID to connect activity across sessions, including language pairs and subscription actions. If both are on, Basic events can be linked too.")
+                    if let policyURL { Link("Read the privacy policy", destination: policyURL) }
+                }
+                .font(.subheadline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 8)
+            }
+            .padding(.vertical, 10)
         }
+        .font(.headline)
     }
 }
 

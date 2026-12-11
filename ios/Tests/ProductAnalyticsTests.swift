@@ -4,10 +4,11 @@ import XCTest
 @MainActor
 final class ProductAnalyticsTests: XCTestCase {
     private final class Spy: UsageReporting {
-        var collection: [Bool] = []
+        var collection: [AnalyticsCollectionMode] = []
         var resets = 0
         var events: [(UsageEvent, [String: String])] = []
-        func setCollection(_ enabled: Bool) { collection.append(enabled) }
+        func setCollection(_ mode: AnalyticsCollectionMode) { collection.append(mode) }
+        func logBasic(_ metric: BasicMetric) {}
         func reset() { resets += 1 }
         func log(_ event: UsageEvent, parameters: [String: String]) { events.append((event, parameters)) }
     }
@@ -16,17 +17,15 @@ final class ProductAnalyticsTests: XCTestCase {
         let store = UserDefaults(suiteName: UUID().uuidString)!
         let spy = Spy()
         let service = ProductAnalytics(defaults: store, reporter: spy)
-        service.onboardingStarted()
-        XCTAssertEqual(spy.collection, [false])
+        service.record(.onboardingCompleted)
+        XCTAssertEqual(spy.collection, [.off])
         XCTAssertTrue(spy.events.isEmpty)
         service.setEnabled(true)
-        service.onboardingStarted()
-        service.onboardingStarted()
+        service.record(.onboardingCompleted)
         let fresh = ProductAnalytics(defaults: store, reporter: spy)
         XCTAssertTrue(fresh.isEnabled)
         XCTAssertEqual(fresh.consentRevision, service.consentRevision)
-        fresh.onboardingStarted()
-        XCTAssertEqual(spy.events.map(\.0), [.onboardingStarted])
+        XCTAssertEqual(spy.events.map(\.0), [.onboardingCompleted])
         fresh.setEnabled(false)
         fresh.record(.planSelected, plan: .annual)
         fresh.setEnabled(false)
@@ -35,7 +34,7 @@ final class ProductAnalyticsTests: XCTestCase {
         XCTAssertGreaterThan(fresh.consentRevision, service.consentRevision)
         let afterOptOut = ProductAnalytics(defaults: store, reporter: spy)
         XCTAssertFalse(afterOptOut.isEnabled)
-        XCTAssertEqual(spy.collection, [false, true, true, false, false])
+        XCTAssertEqual(spy.collection, [.off, .advanced, .advanced, .off, .off])
     }
 
     func testReportUsesFiniteCoarseFieldsWithNoFreeTextInputs() {

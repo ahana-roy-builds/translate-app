@@ -1,5 +1,7 @@
 # Speak Duet basic usage counts
 
+This directory documents the previous HTTPS collector for earlier builds. Current iOS builds use the [Spark GA4 reporting path](../../docs/speak-duet-analytics.md). The deployment instructions below apply only to the older collector.
+
 The HTTPS function receives one counter delta per packet. It stores daily totals in the dedicated Firestore database `speak-duet-counts`. A separate receipt contains only an expiration date and deduplicates a random packet ID. The receipt expires four UTC midnights after its counter day. The endpoint accepts today and the preceding two UTC days. Google may take additional time to delete expired receipts. Daily aggregate totals remain available until the operator deletes them. The client stores pending counts locally, bounds the queue, and drops stale counts. A suspended or offline app may never deliver a count.
 
 ## Run a local demo

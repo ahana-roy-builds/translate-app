@@ -1,29 +1,6 @@
 import StoreKit
 import SwiftUI
 
-struct UsageSharingToggle: View {
-    @EnvironmentObject private var analytics: ProductAnalytics
-    let identifier: String
-    var onEnable: () -> Void = {}
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Toggle(isOn: Binding(get: { analytics.isEnabled }, set: { enabled in
-                analytics.setEnabled(enabled)
-                if enabled { onEnable() }
-            })) {
-                Text("Share detailed analytics").font(.headline).frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityIdentifier(identifier)
-            Text("Share feature use, language pairs, timings and subscription activity with Google Analytics.")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
 struct SettingsView: View {
     @ObservedObject var settings: SettingsStore
     @ObservedObject var subscription: SubscriptionManager
@@ -208,11 +185,12 @@ struct SettingsView: View {
                     Text(capabilities.onlineFeaturesEnabled ? "Never saved; Online audio is transiently processed by Google" : "Never saved; processed on this iPhone")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                if let basic = analytics.basic, basic.available {
-                    BasicUsageToggle(counts: basic, identifier: "settings.basicCounts")
-                }
                 if analytics.isAvailable {
-                    UsageSharingToggle(identifier: "settings.usageSharing")
+                    AnalyticsSwitchList(
+                        basic: Binding(get: { analytics.basicEnabled }, set: analytics.setBasicEnabled),
+                        advanced: Binding(get: { analytics.isEnabled }, set: analytics.setEnabled),
+                        location: "settings"
+                    )
                 }
                 Text(capabilities.onlineFeaturesEnabled
                      ? "Local Only is a hard network boundary for conversation content. Language downloads and App Store features may use Apple services. Saved text history never leaves this iPhone."

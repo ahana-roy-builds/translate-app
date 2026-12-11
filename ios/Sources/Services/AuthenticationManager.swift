@@ -104,17 +104,50 @@ final class AuthenticationManager: ObservableObject {
         isBusy = true
         errorMessage = nil
         defer { isBusy = false }
+        let expectedAccountID = user?.id
+        let google = GIDSignIn.sharedInstance
         do {
             guard let presenter = presentingController() else { throw AuthenticationError.unavailable }
-            let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter)
+            let result = try await google.signIn(withPresenting: presenter)
             guard let token = result.user.idToken?.tokenString else { throw AuthenticationError.unavailable }
             let credential = GoogleAuthProvider.credential(withIDToken: token, accessToken: result.user.accessToken.tokenString)
             if deletingAccount {
-                guard let user = Auth.auth().currentUser else { throw AuthenticationError.unavailable }
-                try await user.reauthenticate(with: credential)
-                try await user.delete()
-                self.user = nil
-                GIDSignIn.sharedInstance.signOut()
+                guard let account = Auth.auth().currentUser, account.uid == expectedAccountID,
+                      let googleID = result.user.userID,
+                      account.providerData.contains(where: { $0.providerID == "google.com" && $0.uid == googleID })
+                else { throw AuthenticationError.unavailable }
+                // Return only the verified UID across the Firebase callback boundary.
+                let confirmedID: String = try await withCheckedThrowingContinuation { continuation in
+                    account.reauthenticate(with: credential) { result, error in
+                        if let error {
+                            continuation.resume(throwing: error)
+                        } else if let uid = result?.user.uid {
+                            continuation.resume(returning: uid)
+                        } else {
+                            continuation.resume(throwing: AuthenticationError.unavailable)
+                        }
+                    }
+                }
+                guard confirmedID == account.uid, Auth.auth().currentUser?.uid == account.uid,
+                      google.currentUser?.userID == googleID else { throw AuthenticationError.unavailable }
+                do {
+                    try await google.disconnect()
+                } catch {
+                    errorMessage = "Google access could not be disconnected. Check your connection and try deleting your account again."
+                    return
+                }
+                do {
+                    guard Auth.auth().currentUser?.uid == account.uid else { throw AuthenticationError.unavailable }
+                    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                        account.delete { error in
+                            if let error { continuation.resume(throwing: error) }
+                            else { continuation.resume() }
+                        }
+                    }
+                    if Auth.auth().currentUser == nil { self.user = nil }
+                } catch {
+                    errorMessage = "Google access was disconnected, but account deletion could not be confirmed. Try deleting again with the same Google account."
+                }
             } else {
                 _ = try await Auth.auth().signIn(with: credential)
             }
@@ -122,8 +155,10 @@ final class AuthenticationManager: ObservableObject {
             let nsError = error as NSError
             if nsError.domain != kGIDSignInErrorDomain || nsError.code != GIDSignInError.canceled.rawValue {
                 errorMessage = deletingAccount
-                    ? "Your account could not be deleted. Check your connection and confirm with the same Google account."
+                    ? "Your account could not be verified for deletion. Check your connection and confirm with the same Google account."
                     : "Google sign-in did not finish. Try the provider you previously used, or continue without an account."
+            } else if deletingAccount {
+                errorMessage = "Account deletion was canceled."
             }
         }
     }

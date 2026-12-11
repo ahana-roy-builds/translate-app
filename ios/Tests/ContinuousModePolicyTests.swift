@@ -368,7 +368,8 @@ final class TalkUsageSpy: UsageReporting {
         return analytics
     }
 
-    func setCollection(_ enabled: Bool) {}
+    func setCollection(_ mode: AnalyticsCollectionMode) {}
+    func logBasic(_ metric: BasicMetric) {}
     func reset() {}
     func log(_ event: UsageEvent, parameters: [String: String]) { events.append((event, parameters)) }
     func count(_ event: UsageEvent) -> Int { events.filter { $0.event == event }.count }

@@ -21,27 +21,17 @@ struct OnboardingFlowView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
-                    ProgressView(value: Double(step + 1), total: 4)
-                        .accessibilityLabel("Setup step \(step + 1) of 4")
+                    ProgressView(value: Double(step + 1), total: analytics.isAvailable ? 5 : 4)
+                        .accessibilityLabel("Setup step \(step + 1) of \(analytics.isAvailable ? 5 : 4)")
                     switch step {
                     case 0:
-                        SpeakDuetLogo(height: analytics.basic?.available == true ? 96 : 150)
+                        SpeakDuetLogo(height: 150)
                             .frame(maxWidth: .infinity)
                         Text("Speak two languages. Have one conversation")
                             .font(dynamicTypeSize.isAccessibilitySize ? .title.bold() : .largeTitle.bold())
                         Text("Tap the mic once and take turns speaking. Speak Duet translates when you pause.")
                         Text("Your conversation stays on this iPhone.").foregroundStyle(.secondary)
-                        if let basic = analytics.basic, basic.available {
-                            BasicUsageToggle(counts: basic, identifier: "onboarding.basicCounts")
-                                .onScrollVisibilityChange { visible in
-                                    if visible { basic.welcomeNoticeSeen = true }
-                                }
-                        }
-                        if analytics.isAvailable {
-                            UsageSharingToggle(identifier: "onboarding.usageSharing") { analytics.onboardingStarted() }
-                        }
                         nextButton("Get started") {
-                            analytics.basic?.confirmWelcome()
                             onboarding.progress.step = 1
                         }
                     case 1:
@@ -59,18 +49,48 @@ struct OnboardingFlowView: View {
                             if let selectedPair { settings.value.pair = selectedPair }
                             onboarding.progress.step = 3
                         }.disabled(selectedPair == nil)
-                    default:
+                    case 3:
                         Text("Getting things ready").font(.largeTitle.bold())
                         if let pair = selectedPair {
                             pairLabel(pair)
                             VStack(alignment: .leading, spacing: 16) { setupControls(for: pair) }
                                 .task(id: setupAttempt) { await prepare(pair) }
                         }
+                    default:
+                        sharingChoices
                     }
                 }
                 .padding(24)
                 .frame(maxWidth: 560, alignment: .leading)
                 .frame(maxWidth: .infinity)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if step == 4 {
+                    VStack(spacing: 10) {
+                        Text("These choices can be changed anytime in Settings.")
+                            .font(.footnote).foregroundStyle(TranslatorTheme.muted)
+                            .multilineTextAlignment(.center)
+                        Button(action: complete) {
+                            Text(finishTitle).font(.headline).frame(maxWidth: .infinity)
+                        }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
+                            .accessibilityIdentifier("onboarding.finish")
+                        if basicChoice || advancedChoice {
+                            Button("Finish without sharing") {
+                                onboarding.progress.basicSharing = false
+                                onboarding.progress.advancedSharing = false
+                                complete()
+                            }
+                            .frame(minHeight: 44)
+                            .accessibilityIdentifier("onboarding.decline")
+                        }
+                    }
+                    .frame(maxWidth: 512)
+                    .padding(.horizontal, 24).padding(.vertical, 12)
+                    .frame(maxWidth: .infinity)
+                    .background(TranslatorTheme.canvas)
+                }
             }
             .background(TranslatorTheme.canvas)
             .id(step)
@@ -81,7 +101,7 @@ struct OnboardingFlowView: View {
                     ToolbarItem(placement: .topBarLeading) {
                         Button("Back") {
                             checkedPair = false
-                            onboarding.progress.step -= 1
+                            onboarding.progress.step = step == 4 ? 2 : step - 1
                         }
                             .disabled(languagePacks.isWorking)
                     }
@@ -89,8 +109,33 @@ struct OnboardingFlowView: View {
             }
         }
         .tint(TranslatorTheme.accent)
-        .onAppear {
-            if analytics.isEnabled { analytics.onboardingStarted() }
+    }
+
+    private var basicChoice: Bool { onboarding.progress.basicSharing ?? true }
+    private var advancedChoice: Bool { onboarding.progress.advancedSharing ?? false }
+
+    private var finishTitle: String {
+        switch (basicChoice, advancedChoice) {
+        case (true, true): "Share both and finish"
+        case (true, false): "Share basic analytics and finish"
+        case (false, true): "Share advanced analytics and finish"
+        case (false, false): "Finish without sharing"
+        }
+    }
+
+    private var sharingChoices: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Choose what you share").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+            Text("Help improve Speak Duet by choosing which usage data to share. Your audio and conversation text are never included in analytics.")
+                .foregroundStyle(TranslatorTheme.muted)
+            VStack(spacing: 0) {
+                AnalyticsSwitchList(
+                    basic: Binding(get: { basicChoice }, set: { onboarding.progress.basicSharing = $0 }),
+                    advanced: Binding(get: { advancedChoice }, set: { onboarding.progress.advancedSharing = $0 }),
+                    location: "onboarding"
+                )
+            }
+            .padding().relayCard()
         }
     }
 
@@ -150,12 +195,24 @@ struct OnboardingFlowView: View {
 
     private func finish(_ pair: LanguagePair, outcome: UsageOutcome) {
         guard step == 3, pair == selectedPair, !onboarding.isComplete else { return }
-        guard onboarding.complete(settings: settings) else { return }
-        analytics.basic?.milestone(.ready)
+        onboarding.progress.preparationOutcome = outcome
+        onboarding.progress.disableAutoSpeak = outcome == .manual && !languagePacks.readiness.isManualReady(requiringVoices: true)
+        if analytics.isAvailable {
+            onboarding.progress.step = 4
+        } else {
+            complete()
+        }
+    }
+
+    private func complete() {
+        guard !onboarding.isComplete, let pair = selectedPair, let outcome = onboarding.progress.preparationOutcome,
+              onboarding.complete(settings: settings) else { return }
+        analytics.finishOnboarding(basic: basicChoice, advanced: advancedChoice)
+        analytics.basic?.record(.setupComplete)
         analytics.record(.onboardingCompleted, pair: pair, layout: outcome == .manual ? .manual : .faceToFace,
                          outcome: outcome)
         if outcome == .manual {
-            if !languagePacks.readiness.isManualReady(requiringVoices: true) {
+            if onboarding.progress.disableAutoSpeak == true {
                 settings.value.autoSpeak = false
             }
             openManualConversation()

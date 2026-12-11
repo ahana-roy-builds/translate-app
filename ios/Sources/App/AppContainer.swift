@@ -45,11 +45,6 @@ final class AppContainer: ObservableObject {
         defaults = .standard
         subscription = SubscriptionManager(isEnabled: capabilities.subscriptionsEnabled)
 #endif
-        // SettingsStore writes its marker during initialization, including on older builds.
-        let freshInstall = defaults.object(forKey: "LocalLingo.AppSettings.v1") == nil &&
-            defaults.object(forKey: "SpeakDuet.Onboarding.v1") == nil &&
-            defaults.object(forKey: "SpeakDuet.UsageSharing.enabled") == nil
-        let basic = BasicUsageCounts.configured(defaults: defaults, freshInstall: freshInstall)
         let settings = SettingsStore(defaults: defaults, capabilities: capabilities)
         let access = TranslationAccessManager(subscription: subscription, isRequired: capabilities.translationAccessRequired,
                                               previewDefaults: defaults)
@@ -65,12 +60,12 @@ final class AppContainer: ObservableObject {
         if ProcessInfo.processInfo.arguments.contains("SpeakDuet.UITests") {
             reporter = UITestUsageReporter()
         } else {
-            reporter = capabilities.accountsEnabled ? FirebaseUsageReporter() : nil
+            reporter = capabilities.accountsEnabled ? FirebaseUsageReporter(onboardingFinished: onboarding.isComplete) : nil
         }
 #else
-        reporter = capabilities.accountsEnabled ? FirebaseUsageReporter() : nil
+        reporter = capabilities.accountsEnabled ? FirebaseUsageReporter(onboardingFinished: onboarding.isComplete) : nil
 #endif
-        analytics = ProductAnalytics(defaults: defaults, reporter: reporter, basic: basic)
+        analytics = ProductAnalytics(defaults: defaults, reporter: reporter, onboardingFinished: onboarding.isComplete)
         subscription.analytics = analytics
         authentication = AuthenticationManager(isEnabled: capabilities.accountsEnabled)
         let network = NetworkStatus()

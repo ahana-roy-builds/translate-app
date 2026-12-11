@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Help with Speak Duet language setup, accounts, subscriptions, and the TestFlight beta.">
+  <meta name="description" content="Help with Speak Duet language setup, analytics choices, subscriptions, and the TestFlight beta.">
   <link rel="icon" href="assets/app-icon.png">
   <link rel="stylesheet" href="assets/site.css">
   <title>Speak Duet Support</title>
@@ -24,15 +24,29 @@
     <section class="panel" aria-labelledby="start">
       <h2 id="start">Get started</h2>
       <ol>
-        <li>Complete setup and choose your default language and your conversation partner’s language.</li>
+        <li>Choose your default language and your conversation partner’s language during setup.</li>
         <li>Connect to the internet and prepare the required language resources. You can also find these in <strong>Settings → Language Packs</strong>.</li>
-        <li>Allow microphone and speech recognition access when requested. Wait for the selected pair to report ready.</li>
-        <li>Start a conversation. Use one speaker at a time and pause briefly between phrases.</li>
+        <li>Allow microphone access when requested. Wait for the selected pair to report ready.</li>
+        <li>If setup shows <strong>Choose what you share</strong>, review your <a href="privacy.html#analytics">analytics choices</a> before tapping Finish.</li>
+        <li>Use <strong>Face to Face</strong> when sitting across from each other or <strong>Side by Side</strong> when looking at the screen together. Take turns speaking and pause briefly between phrases.</li>
       </ol>
-      <p class="muted">Requires an iPhone running iOS 26 or later. Language resources and availability depend on Apple’s services and your device.</p>
+      <p class="muted">Requires an iPhone running iOS 26 or later. Open Speak Duet in TestFlight to see the builds available to you. Language resources depend on Apple’s services and your device. If your language picker offers Hindi (Beta), it pairs with English.</p>
     </section>
 
     <h2>Common questions</h2>
+    <details><summary>What do Basic Analytics and Advanced Analytics share?</summary>
+      <p>On <strong>Choose what you share</strong>, Basic Analytics starts selected and Advanced Analytics starts off.</p>
+      <ul>
+        <li><strong>Basic Analytics</strong> sends individual events to Google Analytics for Firebase to count actions such as opening a screen or starting a conversation. With Basic alone, the app asks Google’s SDK to keep storage of a persistent analytics ID off.</li>
+        <li><strong>Advanced Analytics</strong> uses an installation ID to group activity across sessions and can include language pairs and subscription outcomes. With both on, Basic events can also be linked to that installation.</li>
+      </ul>
+      <p>Choose either, both, or neither. Finish confirms your choices. Tap <strong>Finish without sharing</strong> to decline both in one step. The same app features are available with any choice. You can change the switches in <strong>Settings → Privacy &amp; Support</strong>.</p>
+      <p>Speak Duet’s analytics switches cover app usage sharing. Apple separately collects TestFlight usage and crash information and shares it with the developer. Read about <a href="privacy.html#analytics">Speak Duet’s optional usage sharing</a> and <a href="https://www.apple.com/legal/privacy/data/en/test-flight/">Apple’s TestFlight privacy practices</a>.</p>
+    </details>
+    <details><summary>My analytics switches have different names. What happens if I update?</summary>
+      <p>Earlier builds label detailed sharing <strong>Share usage data</strong> or <strong>Share detailed analytics</strong>. It starts off. If you also see <strong>Share basic usage counts</strong> on Welcome, check its displayed setting before continuing. That switch controls daily totals sent to a Speak Duet counter hosted on Google Cloud.</p>
+      <p>If you already finished setup and update from those controls, the new Basic Analytics starts off and Advanced Analytics keeps your earlier detailed-sharing choice. Check both in <strong>Settings → Privacy &amp; Support</strong>.</p>
+    </details>
     <details><summary>Can I translate without an internet connection?</summary>
       <p>Yes, after the required language resources are installed and translation access is valid. Prepare and verify the selected language pair while online before traveling. Signing in, downloading resources, checking subscription renewals, and restoring purchases need a connection.</p>
     </details>
@@ -46,7 +60,8 @@
       <p>No. You can translate and subscribe as a guest. Optional Apple or Google sign-in creates a Speak Duet account; it does not upload or synchronize conversation history or language settings.</p>
     </details>
     <details><summary>How do the trial and subscription work?</summary>
-      <p>Choose monthly or yearly with your Apple Account before setting up your languages. Eligible subscribers get 7 days free. In the US, the monthly plan is $8.99 and the yearly plan is $59.99 billed once a year (about $5.00 per month). The App Store shows your local price and eligible offer before you confirm. Your plan renews automatically unless canceled.</p>
+      <p>When Speak Duet asks for translation access, choose <strong>Monthly</strong> or <strong>Annual</strong>, or restore an existing subscription. Monthly renews each month. Annual renews at the full yearly price. Both renew automatically unless canceled.</p>
+      <p>Before confirming, check Apple’s purchase sheet for your local price, billing period, and any free trial offered to your account for that plan. If a trial is offered, check its length and the renewal price.</p>
       <p>Purchases made in the TestFlight beta use Apple’s sandbox and do not charge you. Test subscription periods are accelerated.</p>
     </details>
     <details><summary>How do I restore or cancel a subscription?</summary>

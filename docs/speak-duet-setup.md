@@ -22,8 +22,9 @@ so existing data and the test suite continue to work.
   Guests have no Firebase account. Sign-out does not cancel Apple billing.
 - Accounts store identity only. Default language, settings, and history are
   not synchronized to Firebase. Usage sharing with Google Analytics for Firebase
-  is optional for guests and account holders. It starts off and can be changed in Settings.
-  [Basic counts](../firebase/basic-usage/README.md) use a separate HTTPS endpoint and setting.
+  is optional for guests and account holders. Users confirm Basic Analytics and
+  Advanced Analytics at the end of onboarding and can change either in Settings.
+  Both use the existing GA4 stream. See the [analytics guide](speak-duet-analytics.md).
 - Deletion reauthenticates, revokes Apple authorization when applicable,
   deletes the Firebase identity, and optionally erases local text history.
 
@@ -123,9 +124,9 @@ commercial build:
    offer on both products. Check effective dates, existing subscriber pricing,
    availability and product review metadata. The development product IDs
    `speakduet.monthly` and `speakduet.annual` belong to the local StoreKit file.
-5. Publish the updated [Speak Duet privacy policy](../distribution/speak-duet/privacy.html)
-   to the existing support site and verify the live text over HTTPS before distributing
-   the analytics build. The support and privacy URLs are configured in Commerce.
+5. The [Speak Duet privacy policy](https://ahana-roy-builds.github.io/speak-duet-support/privacy.html)
+   and support FAQ are live at support commit `e4d9cd9`. On December 10 the served
+   files matched the reviewed HTML. The support and privacy URLs are configured in Commerce.
    A dedicated support contact remains pending before public App Store release;
    beta pages use TestFlight feedback. Account identity
    goes to the chosen provider/Firebase; conversation content and history stay

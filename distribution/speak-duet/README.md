@@ -8,8 +8,8 @@ with asset placement corrected in commit `52e9910`. GitHub Pages is published:
 - Privacy: https://ahana-roy-builds.github.io/speak-duet-support/privacy.html
 
 The original pages, stylesheet, and icon were verified over public HTTPS.
-The optional usage sharing disclosure was published in support commit `19b01a7`
-and verified against this copy at the live privacy URL on December 6, 2026.
+The December 10 analytics policy and FAQ were published in support commit
+`e4d9cd9`. Both served HTML files matched the reviewed app-side copies over HTTPS.
 The live URLs are configured in Commerce.
 It is a self-contained static site: `index.html` is support, `privacy.html` is
 the policy, and `assets/` holds the existing app icon and shared CSS. No build

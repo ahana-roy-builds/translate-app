@@ -4,7 +4,12 @@ This checklist applies to the **Speak Duet**
 scheme and **Commerce** archive configuration in this secondary repository.
 The legacy LocalLingo PrivateBeta/TestFlight release records are separate.
 
-## Current status
+## Earlier release preparation
+
+This table records earlier Commerce setup and upload checks. For the analytics
+candidate, use the tester copy below and check the build actually offered in
+TestFlight. A build number on an installed device alone does not establish
+external availability.
 
 | Item | Status | Evidence / next action |
 | --- | --- | --- |
@@ -20,15 +25,14 @@ The legacy LocalLingo PrivateBeta/TestFlight release records are separate.
 | Firebase providers and live authentication | **In progress** | User reports Apple console checklist through step 3 complete: app capability, Services ID setup, and Sign in with Apple key creation. Actual Services ID/Key ID and Firebase provider save are not independently verified. Firebase Apple/Google provider confirmation and device testing remain. |
 | Local Commerce signing settings | Prepared | Ignored override contains bundle ID, Team ID, and monthly product ID. |
 | First TestFlight candidate configuration | Prepared; unsigned archive verified | Version `0.1.0 (1)`, release ID `speakduet-0.1.0-1-20261107T033540Z-fab28392` after correcting archive-script inputs. Configuration preflight and the full unsigned Commerce archive pass. Bundle name/identity/version, Firebase resource, and Commerce privacy manifest were verified in that local check. Signed Organizer archive and upload are tracked below. |
-| Privacy/support pages | Previous policy published | The original site was verified at commit `52e9910`. Publish and verify the revised analytics policy before distributing this build. |
-| App Store Connect URLs and App Privacy | **Draft saved — user confirmed** | User confirms completing the live privacy/support URL and draft data-type entry steps. Publishing is not confirmed. Final release report/provider behavior still needs review before publication. |
+| Privacy/support pages | Updated policy and FAQ published | Both live HTML files matched the reviewed copies in support commit `e4d9cd9` on December 10, 2026. |
+| App Store Connect URLs and App Privacy | Build 17 draft and preview verified | All 12 detailed rows, the preview and the privacy policy URL match the archive worksheet. GA4 provider settings and publication still need confirmation. |
 | TestFlight copy and review notes | Drafted below | Enter contact details only into App Store Connect, after final device verification. |
 | Final Commerce archive and upload | **Uploaded; reached beta review — user confirmed** | Organizer archive metadata confirms `com.ahanaroy.speakduet`, `0.1.0 (1)`, Ahana's development signing identity and team `TXG4R2U7P3`. User reports successful upload and subsequently Waiting for Review under TestFlight → Builds → iOS. Installation remains unverified. |
 | External TestFlight review | **Waiting for Review — user confirmed** | Build is submitted to TestFlight App Review. Approval, automatic-notification setting, actual tester invitations, and external installation are not yet confirmed. |
 
-Statuses based on user confirmation are not App Store Connect API verification.
-Update this table as each external task finishes. Apple manages the
-introductory subscription trial for both plans.
+The table preserves the setup targets and confirmations recorded at the time.
+For the offer available to a tester, use the terms on Apple's purchase sheet.
 
 Local site verification passed: both pages' links, anchors, and image/CSS
 assets resolve; public HTML contains no personal email address, old-account
@@ -55,8 +59,11 @@ reported no errors. These checks covered the original published site.
   assets, and configure the actual URLs in Commerce.
 - [ ] Confirm a dedicated support contact before public App Store release.
   TestFlight feedback remains the beta contact route.
-- [ ] Inspect the final archive's privacy report and complete App Privacy
-  answers including SDK declarations listed below.
+- [x] Inspect all embedded privacy manifests in the signed Commerce build 17 archive.
+- [x] Compare the December 10 App Privacy draft with the build 17 inventory.
+- [x] Verify the five edits in the updated App Store Connect draft.
+- [x] Verify the corrected product page preview shows Location only under Data Linked to You.
+- [ ] Confirm GA4 sharing settings and record publication for the applicable store version.
 - [ ] Verify consent on a device, check the TestFlight stream, and set up
   the [seven-day activation report](speak-duet-analytics.md).
 - [x] Prepare version/build `0.1.0 (1)` and an immutable release build ID for
@@ -65,9 +72,9 @@ reported no errors. These checks covered the original published site.
   optional sign-in, sign-out, reauthentication, Apple revocation, and deletion.
 - [ ] Verify live product fetch, trial eligibility, purchase, restore,
   accelerated renewals, cancellation, expiry, and refund/revocation.
-- [ ] Capture the first-launch paywall for subscription review on a device
-  with an eligible sandbox account. Verify both billing periods, the full
-  annual charge and the seven-day offer before confirming a purchase.
+- [ ] Capture the paywall when translation access is requested. Compare both
+  billing periods, the full annual price, renewal terms and any trial shown
+  with Apple's purchase sheet for the selected plan and sandbox account.
 - [x] Archive Speak Duet using Commerce and automatic signing under Ahana;
   matching signed Organizer archive metadata verified.
 - [x] Upload using Organizer's App Store Connect distribution workflow
@@ -175,29 +182,41 @@ See [Apple's distribution workflow](https://developer.apple.com/documentation/xc
 
 For the analytics candidate, the Commerce manifest includes the following
 app and SDK uses. Account rows and analytics rows have different purposes.
-The provider rows below reflect earlier inspection of the pinned SDK bundles.
+The signed Commerce 0.1.0 (17) archive passed strict signature verification on
+December 10. Its 21 embedded privacy manifests declare 12 distinct collected
+data types. The table includes their overlapping purposes. The app defaults
+in the archived Info.plist disable analytics collection, analytics and ad storage,
+IDFV collection, ad personalization, ad network registration and automatic screen
+reporting. The runtime applies the choices saved at Finish.
 
 | Source | Declared data | Linked | Declared purposes |
 | --- | --- | --- | --- |
 | Commerce account | Name, email address, user ID | Yes | App functionality |
-| Detailed analytics (opt-in) | Device ID (Analytics app-instance ID), product interaction, coarse location | Yes, via installation | Analytics |
-| Detailed analytics (opt-in) | Performance data (elapsed time ranges), other diagnostic data (failure outcomes), purchase history (checkout and possible automatic StoreKit events) | Yes, via installation | Analytics |
-| Basic usage counts (when configured) | Product interaction | No persistent identifier in this counter; detailed GA4 collects linked product interaction | Analytics |
+| Advanced Analytics | Device ID (Analytics app-instance ID), product interaction, coarse location | Yes, via installation | Analytics |
+| Advanced Analytics | Performance data (elapsed time ranges), other diagnostic data (failure outcomes), purchase history (checkout and possible automatic StoreKit events) | Yes, via installation | Analytics |
+| Basic Analytics | Product interaction | With Basic alone, the app asks the SDK to deny analytics storage. With Advanced also enabled, events can be linked to an installation | Analytics |
 | Google Sign-In 9.2.0 | Name, email address, phone number, coarse location | Yes | App functionality |
 | Google Sign-In 9.2.0 | User ID, other data types | Yes | App functionality and analytics |
 | Google Sign-In 9.2.0 | Device ID, other usage data | Yes | Analytics |
 | Firebase Auth 12.19.3 | User ID | Yes | App functionality |
-| Firebase Auth 12.19.3 | Other diagnostic data | No | Analytics |
+| Firebase Auth and Firebase Installations 12.19.3 | Other diagnostic data | No | Analytics |
+
+The updated December 10 screenshots show all twelve types. Purchase History,
+Product Interaction, Performance Data and Other Diagnostic Data each show
+Analytics and linkage. Coarse Location shows both intended purposes and
+linkage. The corrected preview shows a single Data Linked to You section
+with all seven categories, including Location, Purchases and Diagnostics.
+The intended configuration uses none of the twelve types for tracking.
 
 All these inspected manifests declare no tracking. Their declarations do not
 prove that every field is collected in every app flow. Use them as the
 conservative starting point for App Store answers and verify the final
 archive/provider settings. The app does not request phone, contacts, or GPS
-permissions or extra Google scopes. The Analytics SDK groups activity by a
+permissions or extra Google scopes. With Advanced Analytics on, the SDK uses a
 pseudonymous installation ID. The app supplies no Firebase Auth UID or other
 account ID to Analytics. Analytics has IDFA support excluded and IDFV collection,
 automatic screens, and ad personalization disabled. Auth and Google Sign-In
-perform their own processing independently of the usage-sharing switch.
+perform their own processing independently of the analytics switches.
 
 Conversation audio/text/history remain on-device. StoreKit purchase evidence
 is checked locally with Apple and is not sent to a developer backend in
@@ -210,63 +229,104 @@ and [Google Analytics iOS disclosures](https://support.google.com/analytics/answ
 
 ## App Store Connect copy
 
+Draft for the candidate with Basic Analytics and Advanced Analytics on the
+final setup screen. Before sending invitations, check that the public support
+and privacy pages describe the controls in the build assigned to the group.
+
 ### Beta description
 
 Speak Duet is an iPhone conversation translator with on-device speech
 recognition, translation, and spoken playback. Choose a default language and a
 conversation language, download the required Apple language resources, and
-take turns speaking. Continuous conversation, manual microphone turns, typed
-input, and optional text-only history are available.
+take turns speaking in Face to Face or Side by Side. The app also offers manual
+microphone turns, typed input, and optional text-only history.
 
 Supported base languages are English (U.S.), Spanish (Spain), French (France),
 German (Germany), Italian (Italy), Portuguese (Brazil), Japanese, and Korean.
-Requires iOS 26 or later; resource availability depends on Apple and the device.
+On builds that offer Hindi (Beta), it pairs with English. Use an iPhone
+running iOS 26 or later. Available pairs and voices depend on the build,
+device and installed Apple language resources.
 
-Choose monthly or yearly with your Apple Account before language setup.
-Eligible subscribers receive a seven-day trial. TestFlight purchases use
-Apple's sandbox and do not charge testers. Optional Apple or Google sign-in does not synchronize
-conversation history. Conversation processing stays on the iPhone.
+When prompted for translation access, choose Monthly or Annual or restore
+your subscription. Apple's confirmation sheet shows the local price, billing
+period and any trial for the selected plan and account. TestFlight purchases
+use Apple's sandbox and do not charge testers. You can translate as a guest.
+
+If setup shows “Choose what you share,” Basic Analytics starts selected and
+Advanced Analytics starts off. Basic sends Google Analytics individual events
+for usage counts. Advanced uses an installation ID to group activity across
+sessions, including details such as language pairs. Finish confirms your
+choices. Tap “Finish without sharing” to decline both in one step. You can use the same
+features either way and change your choices in Settings → Privacy & Support.
+If you already finished setup in an earlier version, updating from
+“Share usage data” or “Share detailed analytics” keeps that choice for Advanced
+Analytics and leaves the new Basic Analytics off. Apple handles TestFlight
+usage and crash reports separately. Speak Duet explains its analytics choices
+in the privacy policy. https://ahana-roy-builds.github.io/speak-duet-support/privacy.html#analytics
 
 ### What to test
 
-1. Complete onboarding, choose two different languages, and verify the default
-   language persists after reopening the app.
-2. Prepare English and Spanish resources. Test continuous, manual, and typed
-   translations; check language detection, turn order, pause/resume, and playback.
-3. With resources ready and access valid, repeat in Airplane Mode.
-4. Change the default language in Settings and verify it remains independent
-   from the active conversation pair.
-5. Try guest use, each sign-in provider, cancellation, sign-out, and account
-   deletion. Local history must not appear on another device after sign-in.
-6. Enable local history, save a conversation, share selected text, and delete
-   history. Never include private conversation content in a bug report.
-7. On a device eligible to show the purchase UI, test the App Store offer,
-   purchase, restore, cancellation, and subscription expiry. Keep existing text
-   available when new translation access expires.
+1. On a fresh setup, choose English and Spanish and prepare the pair. At
+   “Choose what you share,” check that only Basic Analytics starts selected.
+   Try the switches and check that the Finish button names your choice.
+   Close and reopen before finishing to check that your draft is restored.
+   To decline, tap “Finish without sharing.” If you use
+   VoiceOver or larger text, check that you can identify each switch's state
+   and reach the Finish button.
+2. If updating an installation that already finished setup, note the switch
+   labels and settings before updating. After updating from “Share usage data”
+   or “Share detailed analytics,” check that Advanced Analytics kept that
+   choice and the new Basic Analytics is off, even if the old build offered
+   “Share basic usage counts.” Use Settings → Privacy & Support to change
+   either choice. Reopen and check that your choices persist. If the labels
+   differ, include the labels and installed build number in your feedback.
+3. Try a turn in each direction in Face to Face and Side by Side. Check
+   language detection, pause, resume and playback. Try manual and typed
+   turns. With the pair ready and translation access active, repeat in
+   Airplane Mode. Change the default language in Settings and check that it
+   persists independently of the active conversation pair.
+4. Try guest use. If testing optional sign-in, try Apple or Google,
+   cancellation and sign-out. With a test account and sample text, try
+   saving, sharing and deleting history, and the account-deletion flow.
+   If you sign in on a second device, check that local history stays on the
+   device where you saved it.
+   Leave private conversation content out of feedback.
+5. When a paywall appears, select Monthly and Annual in turn. Check the
+   displayed period, full renewal price and any trial against Apple's
+   confirmation sheet before authorizing a sandbox purchase. Try restore,
+   cancellation and expiry. Check that saved text is still readable after
+   translation access ends.
 
 ### Beta review notes
 
 Speak Duet uses bundle ID `com.ahanaroy.speakduet` under Ahana Roy's account.
-Select the Commerce build. No sign-in or demo credentials are required to use
-the app; Apple and Google accounts are optional.
+Select the Commerce build. Guests can use the app without a Speak Duet
+account or demo credentials. Purchasing or restoring uses an Apple Account.
 
 Use a physical iPhone running iOS 26 or later. Complete setup with English
-(U.S.) and Spanish (Spain), allow microphone and speech-recognition access, and
+(U.S.) and Spanish (Spain), allow microphone access, and
 keep the device online while preparing Apple language resources. Once the pair
-reports ready and translation access is valid, test offline continuous,
-manual, and typed translations. Availability varies by device and Apple assets.
+reports ready and translation access is valid, try Face to Face and Side by
+Side, then test offline continuous, manual, and typed translations.
 
 The plan IDs are `com.ahanaroy.speakduet.monthly` and
-`com.ahanaroy.speakduet.annual`. Both offer eligible Apple purchasing accounts
-one week free. This build uses
-StoreKit and Apple's sandbox for beta purchases. Signing out or deleting the
-optional Speak Duet identity does not cancel Apple subscription billing.
+`com.ahanaroy.speakduet.annual`. The local StoreKit fixture uses a seven-day
+trial on both plans. In TestFlight, review the price, billing period, trial
+eligibility and terms Apple presents for the account and storefront.
+Signing out or deleting the optional Speak Duet identity does not cancel
+Apple subscription billing.
 
-Conversation audio, transcripts, translations, and optional text history stay
-on the iPhone. Raw audio is not saved. Account identity and provider technical
-data are handled by the selected sign-in provider and Firebase Authentication.
-The build has no online translation backend, advertising, face-to-face mode,
-Hindi experiment, or local LLM experiment.
+Speak Duet processes conversations on the iPhone. Users can explicitly share
+conversation text through the system share sheet. Optional accounts use the
+selected sign-in provider and Firebase Authentication.
+
+On the final setup screen, choose either analytics option, both, or neither.
+With Basic alone the app requests denied analytics storage from Google's SDK.
+With Advanced enabled, the SDK can associate events, including Basic events
+when both are enabled, with an installation across sessions. Review or change
+the choices in Settings → Privacy & Support. That section also links to the
+privacy policy. Apple's TestFlight crash and usage reporting is independent
+of these switches. [Apple’s TestFlight privacy notice](https://www.apple.com/legal/privacy/data/en/test-flight/)
 
 ### Private fields to enter directly in App Store Connect
 

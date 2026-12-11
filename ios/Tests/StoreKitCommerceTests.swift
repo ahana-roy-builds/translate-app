@@ -109,7 +109,8 @@ private final class CommerceReporter: UsageReporting {
     var events: [UsageEvent] = []
     var fields: [[String: String]] = []
 
-    func setCollection(_ enabled: Bool) {}
+    func setCollection(_ mode: AnalyticsCollectionMode) {}
+    func logBasic(_ metric: BasicMetric) {}
     func reset() {}
     func log(_ event: UsageEvent, parameters: [String: String]) {
         events.append(event)

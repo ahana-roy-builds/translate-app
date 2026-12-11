@@ -11,7 +11,6 @@ enum UsageLayout: String {
 enum UsagePlan: String { case monthly, annual }
 
 enum UsageEvent: String, CaseIterable {
-    case onboardingStarted = "onboarding_started"
     case onboardingCompleted = "onboarding_completed"
     case pairDownloadStarted = "pair_download_started"
     case pairDownloadFinished = "pair_download_finished"
@@ -35,7 +34,7 @@ enum UsageEvent: String, CaseIterable {
     case restoreResult = "restore_result"
 }
 
-enum UsageOutcome: String {
+enum UsageOutcome: String, Codable {
     case alreadyReady = "already_ready", downloaded, manual
     case success, failure, cancelled, pending, unverified, trial, paid, restored
     case noEntitlement = "no_entitlement"
@@ -45,9 +44,12 @@ enum UsageOutcome: String {
     case talkTranslationFailed = "translation_failed", talkOtherError = "other_error"
 }
 
+enum AnalyticsCollectionMode { case off, basic, advanced }
+
 @MainActor
 protocol UsageReporting: AnyObject {
-    func setCollection(_ enabled: Bool)
+    func setCollection(_ mode: AnalyticsCollectionMode)
+    func logBasic(_ metric: BasicMetric)
     func reset()
     func log(_ event: UsageEvent, parameters: [String: String])
 }
@@ -57,40 +59,67 @@ final class ProductAnalytics: ObservableObject {
     private enum Key {
         static let enabled = "SpeakDuet.UsageSharing.enabled"
         static let revision = "SpeakDuet.UsageSharing.revision"
-        static let startedOnboarding = "SpeakDuet.UsageSharing.startedOnboarding"
+        static let basic = "SpeakDuet.UsageSharing.basicGA4"
     }
 
     @Published private(set) var isEnabled: Bool
+    @Published private(set) var basicEnabled: Bool
+    private var onboardingFinished: Bool
     private(set) var consentRevision: Int
     let basic: BasicUsageCounts?
     let isAvailable: Bool
     private let defaults: UserDefaults
     private let reporter: (any UsageReporting)?
 
-    init(defaults: UserDefaults, reporter: (any UsageReporting)?, basic: BasicUsageCounts? = nil) {
-        self.basic = basic
+    init(defaults: UserDefaults, reporter: (any UsageReporting)?, onboardingFinished: Bool = true) {
+        self.basic = reporter.map { BasicUsageCounts(reporter: $0) }
         self.defaults = defaults
         self.reporter = reporter
+        self.onboardingFinished = onboardingFinished
         isAvailable = reporter != nil
         consentRevision = defaults.integer(forKey: Key.revision)
-        isEnabled = reporter != nil && defaults.bool(forKey: Key.enabled)
-        reporter?.setCollection(isEnabled)
+        isEnabled = onboardingFinished && reporter != nil && defaults.bool(forKey: Key.enabled)
+        basicEnabled = onboardingFinished && reporter != nil && defaults.bool(forKey: Key.basic)
+        // A previous first-party counter choice did not authorize sending its events to GA4.
+        defaults.removeObject(forKey: "SpeakDuet.BasicCounts.v1")
+        reporter?.setCollection(mode)
+        basic?.setActive(basicEnabled)
     }
 
-    func setEnabled(_ enabled: Bool) {
-        guard isAvailable, enabled != isEnabled else { return }
-        consentRevision += 1
-        defaults.set(consentRevision, forKey: Key.revision)
-        defaults.set(enabled, forKey: Key.enabled)
-        reporter?.setCollection(enabled)
-        if !enabled { reporter?.reset() }
-        isEnabled = enabled
+    private var mode: AnalyticsCollectionMode {
+        if isEnabled { return .advanced }
+        return basicEnabled ? .basic : .off
     }
 
-    func onboardingStarted() {
-        guard isEnabled, !defaults.bool(forKey: Key.startedOnboarding) else { return }
-        defaults.set(true, forKey: Key.startedOnboarding)
-        record(.onboardingStarted)
+    func finishOnboarding(basic: Bool, advanced: Bool) {
+        guard !onboardingFinished else { return }
+        onboardingFinished = true
+        update(basic: basic, advanced: advanced)
+    }
+
+    func setBasicEnabled(_ value: Bool) { update(basic: value, advanced: isEnabled) }
+    func setEnabled(_ value: Bool) { update(basic: basicEnabled, advanced: value) }
+
+    private func update(basic newBasic: Bool, advanced: Bool) {
+        guard onboardingFinished, isAvailable else { return }
+        // Write both choices even when both are off (including after an interrupted legacy setup).
+        defaults.set(newBasic, forKey: Key.basic)
+        defaults.set(advanced, forKey: Key.enabled)
+        let previous = mode
+        if isEnabled != advanced {
+            consentRevision += 1
+            defaults.set(consentRevision, forKey: Key.revision)
+        }
+        basicEnabled = newBasic
+        isEnabled = advanced
+        basic?.setActive(newBasic)
+        if previous != mode {
+            if previous != .off {
+                reporter?.setCollection(.off)
+                reporter?.reset()
+            }
+            if mode != .off { reporter?.setCollection(mode) }
+        }
     }
 
     func record(_ event: UsageEvent, pair: LanguagePair? = nil, layout: UsageLayout? = nil,
@@ -124,10 +153,13 @@ final class FirebaseUsageReporter: UsageReporting {
     private var collecting = false
     private var pending: [(UsageEvent, [String: String])] = []
 
-    init?(bundle: Bundle = .main) {
+    init?(onboardingFinished: Bool, bundle: Bundle = .main) {
         guard let url = bundle.url(forResource: "GoogleService-Info", withExtension: "plist"),
               let options = FirebaseOptions(contentsOfFile: url.path),
               options.bundleID == bundle.bundleIdentifier else { return nil }
+        // Older builds could enable collection on Welcome. Override that persisted SDK
+        // setting before configuring Firebase when an upgrade resumes unfinished setup.
+        if !onboardingFinished { Analytics.setAnalyticsCollectionEnabled(false) }
         if FirebaseApp.app() == nil { FirebaseApp.configure() }
         #if DEBUG
         releaseChannel = .development
@@ -160,13 +192,22 @@ final class FirebaseUsageReporter: UsageReporting {
         pending.removeAll()
     }
 
-    func setCollection(_ enabled: Bool) {
+    func logBasic(_ metric: BasicMetric) {
+        guard collecting else { return }
+        Analytics.logEvent(metric.eventName, parameters: nil)
+    }
+
+    func setCollection(_ mode: AnalyticsCollectionMode) {
+        let enabled = mode != .off
         collecting = enabled
+        if !enabled { Analytics.setAnalyticsCollectionEnabled(false) }
+        Analytics.setConsent([.analyticsStorage: mode == .advanced ? .granted : .denied,
+                              .adStorage: .denied, .adUserData: .denied, .adPersonalization: .denied])
         if enabled, let releaseChannel {
             Analytics.setDefaultEventParameters(["release_channel": releaseChannel.rawValue])
         }
         if !enabled { pending.removeAll() }
-        Analytics.setAnalyticsCollectionEnabled(enabled)
+        if enabled { Analytics.setAnalyticsCollectionEnabled(true) }
     }
 
     func reset() { Analytics.resetAnalyticsData() }
@@ -188,7 +229,8 @@ final class FirebaseUsageReporter: UsageReporting {
 /// UI journeys can exercise the choice even with a different bundle ID. They never contact GA4.
 @MainActor
 final class UITestUsageReporter: UsageReporting {
-    func setCollection(_ enabled: Bool) {}
+    func setCollection(_ mode: AnalyticsCollectionMode) {}
+    func logBasic(_ metric: BasicMetric) {}
     func reset() {}
     func log(_ event: UsageEvent, parameters: [String: String]) {}
 }

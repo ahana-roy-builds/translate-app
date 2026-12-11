@@ -7,8 +7,3 @@ GOOGLE_REVERSED_CLIENT_ID = REPLACE_GOOGLE_REVERSED_CLIENT_ID
 PRIVACY_POLICY_URL = https:/$()/REPLACE_PRIVACY_POLICY_URL
 SUPPORT_URL = https:/$()/REPLACE_SUPPORT_URL
 RELEASE_BUILD_ID = REPLACE_IMMUTABLE_BUILD_ID
-
-// Set only after verifying the deployed first-party counter and publishing its disclosure.
-BASIC_USAGE_ENDPOINT =
-// Space-separated reviewed ISO 3166-1 alpha-3 StoreKit storefronts; empty means opt-in everywhere.
-BASIC_USAGE_STOREFRONTS =

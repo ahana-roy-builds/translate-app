@@ -59,9 +59,7 @@ struct RootView: View {
     }
 
     private var baseScreen: CountedScreen? {
-        if !onboarding.isComplete {
-            return [.welcome, .primaryLanguage, .partnerLanguage, .preparation][onboarding.progress.step]
-        }
+        guard onboarding.isComplete else { return nil }
         if navigation.selection == .history { return .history }
         switch navigation.visibleLayout {
         case .faceToFace: return .faceToFace
@@ -122,7 +120,6 @@ struct RootView: View {
         .onChange(of: baseScreen, initial: true) { _, screen in container.analytics.basic?.showBase(screen) }
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .background { container.analytics.basic?.backgrounded() }
-            if phase == .active { container.analytics.basic?.schedule() }
         }
         .environment(\.basicUsageCounts, container.analytics.basic)
         .environmentObject(container.analytics)

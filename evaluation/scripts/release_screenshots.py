@@ -29,7 +29,7 @@ SUITES = {
 }
 # Each label is an XCTest attachment. A missing state makes packaging fail.
 SECTIONS = {
-    "Onboarding": ["Welcome", "Usage sharing in onboarding", "First language", "Partner language", "Preparing languages"],
+    "Onboarding": ["Welcome", "First language", "Partner language", "Preparing languages", "Usage sharing in onboarding", "Analytics privacy details"],
     "Tour": ["Tour languages", "Tour of conversation modes", "Tour microphone"],
     "Conversation": ["Wave ribbon ready", "Speak Duet Talk", "Focused Face to Face", "Paused Face to Face",
                      "Paused Face to Face with clear prompt", "Face to Face landscape", "Focused Side by Side",

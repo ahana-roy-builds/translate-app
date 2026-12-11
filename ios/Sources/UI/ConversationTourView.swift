@@ -105,7 +105,7 @@ struct ConversationTourView: View {
     }
 
     private func complete(startConversation: Bool) {
-        if isInitialTour { analytics.basic?.milestone(.tourComplete) }
+        if isInitialTour { analytics.basic?.record(.tourComplete) }
         analytics.record(.tourCompleted)
         finish(startConversation)
     }
