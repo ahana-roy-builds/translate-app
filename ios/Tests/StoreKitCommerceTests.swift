@@ -7,6 +7,28 @@ import XCTest
 
 @MainActor
 final class StoreKitCommerceTests: XCTestCase {
+    func testPlanSelectionDefaultsToAnnualForNewSubscribers() {
+        XCTAssertEqual(SpeakDuetPlanPicker.planID(
+            available: ["monthly", "annual"], selected: nil, previous: nil, renewal: nil, annual: "annual"
+        ), "annual")
+    }
+
+    func testPlanSelectionPrefersPreviousPlanAndHonorsManualSwitch() {
+        let available = ["monthly", "annual"]
+        XCTAssertEqual(SpeakDuetPlanPicker.planID(
+            available: available, selected: nil, previous: "monthly", renewal: "annual", annual: "annual"
+        ), "monthly")
+        XCTAssertEqual(SpeakDuetPlanPicker.planID(
+            available: available, selected: "annual", previous: "monthly", renewal: "monthly", annual: "annual"
+        ), "annual")
+    }
+
+    func testPlanSelectionFallsBackWhenPreviousPlanIsUnavailable() {
+        XCTAssertEqual(SpeakDuetPlanPicker.planID(
+            available: ["annual"], selected: nil, previous: "monthly", renewal: nil, annual: "annual"
+        ), "annual")
+    }
+
     func testAnnualTrialUnlocksTranslationUntilExpiration() async throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "LocalLingo", withExtension: "storekit"))
         let session = try SKTestSession(contentsOf: url)
@@ -274,6 +296,8 @@ final class StoreKitAnalyticsTests: XCTestCase {
     func testResubscribeAfterExpiredTrialReportsPaidAnnualPurchase() async throws {
         _ = try await session.buyProduct(identifier: monthly.id)
         try session.expireSubscription(productIdentifier: monthly.id)
+        let previous = await manager.mostRecentPurchasedPlanID()
+        XCTAssertEqual(previous, monthly.id)
         let annual = try XCTUnwrap(manager.products.first { $0.id == "speakduet.annual" })
         manager.purchaseStarted(annual)
         let transaction = try await session.buyProduct(identifier: annual.id)

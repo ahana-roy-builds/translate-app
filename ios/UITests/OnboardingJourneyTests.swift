@@ -246,7 +246,6 @@ final class OnboardingJourneyTests: XCTestCase {
         }
         let monthly = plan("Monthly"), annual = plan("Annual")
         XCTAssertTrue(monthly.exists && annual.exists, app.debugDescription)
-        annual.tap()
         XCTAssertTrue(subscribe.label.contains("59.99"), subscribe.label)
         attach(app, named: "Annual subscription")
         monthly.tap()
@@ -256,6 +255,9 @@ final class OnboardingJourneyTests: XCTestCase {
         scrollTo(renewal, in: app)
         XCTAssertTrue(renewal.isHittable && subscribe.isHittable)
         attach(app, named: "Subscription renewal disclosure")
+        scrollTo(annual, in: app)
+        annual.tap()
+        XCTAssertTrue(subscribe.label.contains("59.99"), subscribe.label)
     }
 
     func testNewUserCanReachConversationBeforePaywall() {

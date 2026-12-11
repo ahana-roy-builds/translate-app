@@ -157,11 +157,11 @@ struct SpeakDuetPlanPicker: SubscriptionStoreControlStyle {
     func makeBody(configuration: Configuration) -> some View {
         let options = configuration.options
         let currentID = configuration.autoRenewPreference?.id
-        let selectedOption = options.first { $0.id == selectedID }
-            ?? options.first { $0.id == preferredID }
-            ?? options.first { $0.id == currentID }
-            ?? options.first { $0.subscriptionPeriod?.unit == .year }
-            ?? options.first
+        let defaultID = Self.planID(
+            available: options.map(\.id), selected: selectedID, previous: preferredID,
+            renewal: currentID, annual: options.first { $0.subscriptionPeriod?.unit == .year }?.id
+        )
+        let selectedOption = options.first { $0.id == defaultID }
         let selection = Binding<Configuration.Option?> {
             selectedOption
         } set: { option in
@@ -233,6 +233,14 @@ struct SpeakDuetPlanPicker: SubscriptionStoreControlStyle {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    static func planID(
+        available: [Product.ID], selected: Product.ID?, previous: Product.ID?,
+        renewal: Product.ID?, annual: Product.ID?
+    ) -> Product.ID? {
+        [selected, previous, renewal, annual].compactMap { $0 }
+            .first(where: available.contains) ?? available.first
     }
 
     private static func canUsePlanButton(_ option: Configuration.Option) -> Bool {
