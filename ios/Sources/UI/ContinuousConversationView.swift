@@ -819,6 +819,7 @@ struct ContinuousConversationView: View {
                 }
             } else {
                 Button("Replay tour", systemImage: "questionmark.circle") { showingTour = true }
+                    .accessibilityIdentifier("talk.replay-tour")
                 Button {
                     settings.useDefaultLanguage()
                 } label: {

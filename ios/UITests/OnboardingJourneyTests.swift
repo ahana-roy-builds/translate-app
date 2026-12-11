@@ -122,8 +122,10 @@ final class OnboardingJourneyTests: XCTestCase {
         attach(app, named: "Tour microphone")
         tap("tour.next", in: app)
         XCTAssertEqual(app.buttons["talk.primary-microphone"].label, "Start continuous conversation")
-        tap("More options", in: app)
-        tap("Replay tour", in: app)
+        tap("talk.more", in: app)
+        let replayTour = app.buttons["talk.replay-tour"]
+        XCTAssertTrue(replayTour.waitForExistence(timeout: 5))
+        replayTour.tap()
         tap("tour.skip", in: app)
         XCTAssertTrue(app.tabBars.buttons["Side by Side"].waitForExistence(timeout: 10))
         attach(app, named: "Speak Duet Talk")
