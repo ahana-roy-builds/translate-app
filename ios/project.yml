@@ -42,9 +42,6 @@ targets:
       - path: Sources
       - path: Resources
         buildPhase: resources
-      - path: GoogleService-Info.plist
-        optional: true
-        buildPhase: resources
     configFiles:
       Debug: Config/Debug.xcconfig
       Staging: Config/Staging.xcconfig
@@ -109,9 +106,6 @@ targets:
         buildPhase: resources
       - path: Config/LocalLingo.storekit
         buildPhase: resources
-      - path: GoogleService-Info.plist
-        optional: true
-        buildPhase: resources
     dependencies:
       - target: LocalLingo
     configFiles:
@@ -132,9 +126,6 @@ targets:
     platform: iOS
     sources:
       - path: UITests
-      - path: GoogleService-Info.plist
-        optional: true
-        buildPhase: resources
       - path: Config/LocalLingo.storekit
         buildPhase: resources
     dependencies:

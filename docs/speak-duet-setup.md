@@ -10,8 +10,10 @@ so existing data and the test suite continue to work.
   different conversation language. The app prepares the pair automatically and opens
   Face to Face after both translation directions are ready. Pairs that only support
   manual turns offer a labeled manual conversation instead.
-- The paywall appears before first-time language setup. Confirm a monthly or
-  yearly plan with the App Store account, or restore an existing purchase.
+- Language setup is available before purchase. Single-phone translation uses
+  the existing conversation preview and subscription rules. Connect Phones
+  requires an active plan to invite someone. Joining an invitation gives the
+  guest access for that session only, without consuming their preview.
 - Both plans unlock the same translation features. In the US the monthly plan
   is $8.99 and the yearly plan is $59.99 billed annually (about $5.00/month).
   Both have a seven-day introductory trial for eligible subscribers. StoreKit
@@ -102,7 +104,7 @@ remain to be verified.
 Complete the remaining setup under Ahana's accounts before distributing the
 commercial build:
 
-1. Confirm Sign in with Apple is enabled for the registered explicit App ID
+1. Confirm Sign in with Apple and Wi-Fi Aware are enabled for the registered explicit App ID
    and that any required developer agreements are accepted. Xcode can manage
    distribution signing through Organizer; the installed development
    certificate alone is not distribution signing verification.
@@ -112,7 +114,7 @@ commercial build:
    following the official instructions below. Apple private keys stay in
    provider configuration, never in the app or repository.
 3. The matching `GoogleService-Info.plist` is installed in
-   `ios/GoogleService-Info.plist` (Git-ignored) on this Mac, with
+   `ios/Resources/GoogleService-Info.plist` (Git-ignored) on this Mac, with
    `GOOGLE_REVERSED_CLIENT_ID` set to its exact `REVERSED_CLIENT_ID`. The app
    checks the bundle ID and callback scheme before initializing authentication.
    On another checkout, supply the ignored file and regenerate the project.
@@ -165,6 +167,45 @@ loading error must not erase valid paid access. New translations stop at a
 safe utterance boundary after access expires; completed text remains visible.
 Once the last verified subscription deadline passes offline, reconnect to
 verify renewal instead of silently granting an additional paid period.
+
+### Connect Phones acceptance
+
+Use two compatible iPhones running the same candidate. Confirm the signed
+app has the Wi-Fi Aware Publish and Subscribe capabilities. The simulator
+can exercise the coordinator and conversation UI with test doubles. Native
+discovery, the pairing prompt, microphone selection, echo and audio routes
+require both devices. See [Apple's peer-to-peer sample](https://developer.apple.com/documentation/wifiaware/building-peer-to-peer-apps).
+
+1. Prepare English and Spanish on each iPhone and verify Pro on only the
+   host. Keep Wi-Fi on, disconnect from access points and disable cellular
+   data. Test again with Bluetooth off. Avoid streaming or screen mirroring.
+2. Open Connect Phones from Face to Face on the host and Side by Side on
+   the guest. Confirm Remember this partner starts off. Check the guest
+   can dismiss the invitation paywall and still join. Select English on the
+   host and Spanish on the guest.
+3. Tap Invite a partner on the host. For a new phone, also tap Pair a new
+   iPhone and follow the system PIN prompts. On the guest tap Join a
+   conversation and select the host. When the picker closes, check that
+   Connect Phones stays visible while connecting. The host should see
+   Accept connection and the guest should see the wait for acceptance.
+   Decline once, retry with the already paired phone, check the partner and
+   languages and accept. Check that neither phone starts listening until
+   both people tap Play. Also test Back during a pending join, then try
+   again. Cancel should close setup and stop the pending connection.
+4. Speak twice in English with a gap, then reply in Spanish. Expect one
+   shared turn per utterance with text in both languages. Only the receiving
+   iPhone should speak the translation. Repeat at different distances and
+   with simultaneous speech. Verify no playback is picked up as a new turn.
+   Try muting one phone and listening through earphones on the other.
+5. Wait 20 seconds without speaking. Check both phones pause. Test explicit
+   pause, locking a phone, unplugging earphones and briefly losing range as
+   a translation completes. Reconnection should preserve the transcript,
+   deliver an outstanding turn once, and wait for Play.
+6. Save history on one phone only. Disconnect and check that the guest
+   has no additional single-phone entitlement. Reopen the saved conversation
+   on one phone and then reconnect. Only new turns should reach the other
+   phone. Repeat with Remember enabled, then Forget the shortcut. Confirm
+   a new invitation still requires acceptance.
 
 ## Official references
 

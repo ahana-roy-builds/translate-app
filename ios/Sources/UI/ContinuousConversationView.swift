@@ -204,7 +204,7 @@ struct ContinuousConversationView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 PairModeToolbarButton(action: openPairMode)
-                    .disabled(coordinator.isSessionActive)
+                    .disabled(coordinator.isSessionActive || languagePacks.isWorking)
             }
             if usesToolbarLanguagePicker && !isFocusedOnConversation {
                 ToolbarItem(placement: .topBarLeading) {

@@ -6,6 +6,7 @@ import StoreKit
 
 enum UsageLayout: String {
     case faceToFace = "face_to_face", sideBySide = "side_by_side", manual
+    case connectedPhones = "connected_phones"
 }
 
 enum UsagePlan: String { case monthly, annual }
@@ -32,6 +33,11 @@ enum UsageEvent: String, CaseIterable {
     case purchaseAttempt = "checkout_started"
     case purchaseResult = "checkout_result"
     case restoreResult = "restore_result"
+    case connectOpened = "connect_phones_opened"
+    case partnerConnected = "partner_connected"
+    case connectionInterrupted = "connection_interrupted"
+    case partnerReconnected = "partner_reconnected"
+    case connectionEnded = "connection_ended"
 }
 
 enum UsageOutcome: String, Codable {

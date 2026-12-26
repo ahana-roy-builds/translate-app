@@ -98,7 +98,7 @@ final class OnboardingJourneyTests: XCTestCase {
 
     func testPairModeOpensFromMainToolbarAndCanBeDismissed() {
         let app = XCUIApplication()
-        app.launchArguments = ["SpeakDuet.UITests"]
+        app.launchArguments = ["SpeakDuet.UITests", "SpeakDuet.UITests.pairedScreenshot"]
         app.launch()
         for id in ["onboarding.continue", "onboarding.language.en-US", "onboarding.continue",
                    "onboarding.language.es-ES", "onboarding.continue", "onboarding.finish", "tour.next", "tour.skip"] {
@@ -107,13 +107,42 @@ final class OnboardingJourneyTests: XCTestCase {
         let pairMode = app.buttons["talk.pair-mode"]
         XCTAssertTrue(pairMode.isHittable)
         pairMode.tap()
-        XCTAssertTrue(app.navigationBars["Pair Mode"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Connect Phones"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["pair.offline-instructions"].exists)
-        XCTAssertTrue(app.buttons["Wait for a partner"].exists)
-        XCTAssertTrue(app.buttons["Find a partner"].exists)
-        attach(app, named: "Pair Mode setup")
-        app.navigationBars["Pair Mode"].buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["pair.invite"].exists)
+        XCTAssertTrue(app.buttons["Join a conversation"].exists)
+        XCTAssertEqual(app.switches["pair.remember"].value as? String, "0")
+        attach(app, named: "Connect Phones setup")
+        app.navigationBars["Connect Phones"].buttons["Cancel"].tap()
         XCTAssertTrue(pairMode.waitForExistence(timeout: 5))
+    }
+
+    func testJoinStaysVisibleWhenPickerDismissesAndSupportsRetry() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["SpeakDuet.UITests", "SpeakDuet.UITests.pairedScreenshot",
+                               "SpeakDuet.UITests.pickerDismissal"]
+        app.launch()
+        for id in ["onboarding.continue", "onboarding.language.en-US", "onboarding.continue",
+                   "onboarding.language.es-ES", "onboarding.continue", "onboarding.finish", "tour.skip", "talk.pair-mode"] {
+            tap(id, in: app)
+        }
+        for attempt in 1...2 {
+            tap("Join a conversation", in: app)
+            tap("Select nearby iPhone", in: app)
+            XCTAssertTrue(app.buttons["Select nearby iPhone"].waitForNonExistence(timeout: 3))
+            let back = app.buttons["Back"]
+            XCTAssertTrue(back.waitForExistence(timeout: 3))
+            XCTAssertFalse(back.waitForNonExistence(timeout: 1.5))
+            XCTAssertTrue(app.navigationBars["Connect Phones"].exists)
+            if attempt == 1 {
+                attach(app, named: "Connecting after selecting a partner")
+                back.tap()
+            } else {
+                app.navigationBars["Connect Phones"].buttons["Cancel"].tap()
+            }
+        }
+        XCTAssertTrue(app.buttons["talk.pair-mode"].waitForExistence(timeout: 5))
     }
 
     func testPairedScreenshotShowsBothTextsAndDisconnects() {
@@ -121,23 +150,29 @@ final class OnboardingJourneyTests: XCTestCase {
         app.launchArguments = ["SpeakDuet.UITests", "SpeakDuet.UITests.pairedScreenshot"]
         app.launch()
         for id in ["onboarding.continue", "onboarding.language.en-US", "onboarding.continue",
-                   "onboarding.language.es-ES", "onboarding.continue", "onboarding.finish"] {
+                   "onboarding.language.es-ES", "onboarding.continue", "onboarding.finish", "tour.next", "tour.skip", "talk.pair-mode"] {
             tap(id, in: app)
         }
+        app.buttons["Join a conversation"].tap()
         XCTAssertTrue(app.staticTexts["Where is the train station?"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.tabBars.buttons["History"].exists)
         XCTAssertTrue(app.staticTexts["¿Dónde está la estación de tren?"].exists)
         XCTAssertTrue(app.staticTexts["Está a dos calles de aquí, a la izquierda."].exists)
         XCTAssertTrue(app.staticTexts["It’s two blocks from here, on the left."].exists)
+        XCTAssertTrue(app.buttons["pair.play"].waitForExistence(timeout: 10))
         attach(app, named: "Paired Side by Side transcript")
+        app.buttons["pair.stop"].tap()
+        XCTAssertTrue(app.staticTexts["Tap Stop again to disconnect."].waitForExistence(timeout: 2))
 
         app.buttons["talk.pair-mode"].tap()
         let disconnect = app.buttons["pair.disconnect"]
         XCTAssertTrue(disconnect.waitForExistence(timeout: 5))
-        attach(app, named: "Pair Mode connected controls")
+        attach(app, named: "Connect Phones connected controls")
         disconnect.tap()
         XCTAssertTrue(app.buttons["talk.pair-mode"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Where is the train station?"].exists)
-        attach(app, named: "Side by Side after disconnect")
+        XCTAssertTrue(app.tabBars.buttons["Face to Face"].waitForExistence(timeout: 5))
+        attach(app, named: "Return after disconnect")
     }
 
     func testSubscriberCanChooseLanguagesAndVisitAccount() {

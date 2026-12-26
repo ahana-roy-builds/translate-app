@@ -13,7 +13,7 @@ struct HistoryView: View {
                     "History is off",
                     systemImage: "clock.badge.xmark",
                     description: Text(
-                        "Turn on on-device history in Settings. Text stays on this iPhone, and audio is never saved."
+                        "Turn on on-device history in Settings. Saved history stays on this iPhone. Audio is never saved."
                     )
                 )
             } else if store.isLoading && store.conversations.isEmpty {
@@ -118,6 +118,10 @@ private struct HistoryRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if conversation.pairedConversation == true {
+                Label("Connected phones", systemImage: "iphone.gen3.radiowaves.left.and.right")
+                    .font(.caption).foregroundStyle(TranslatorTheme.accent)
+            }
             Text(conversation.title)
                 .font(.headline)
 

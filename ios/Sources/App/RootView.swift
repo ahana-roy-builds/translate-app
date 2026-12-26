@@ -46,6 +46,7 @@ struct RootView: View {
     @ObservedObject private var continuous: ContinuousConversationCoordinator
     @StateObject private var paired: NearbyConversation
     @State private var showingPairSetup = false
+    @State private var pairedHistory: ConversationRecord?
     @Environment(\.scenePhase) private var scenePhase
     @State private var navigation = AppNavigation()
     @State private var confirmedSetupNeeded = false
@@ -53,7 +54,9 @@ struct RootView: View {
 
     init(container: AppContainer) {
         _container = ObservedObject(wrappedValue: container)
-        _paired = StateObject(wrappedValue: NearbyConversation(language: container.settings.value.defaultLanguage, access: container.access))
+        _paired = StateObject(wrappedValue: NearbyConversation(
+            settings: container.settings, access: container.access, history: container.history,
+            analytics: container.analytics))
         _settings = ObservedObject(wrappedValue: container.settings)
         _languagePacks = ObservedObject(wrappedValue: container.languagePacks)
         _onboarding = ObservedObject(wrappedValue: container.onboarding)
@@ -63,18 +66,28 @@ struct RootView: View {
 
     private var baseScreen: CountedScreen? {
         guard onboarding.isComplete else { return nil }
+        if paired.active { return .connectedPhones }
         if navigation.selection == .history { return .history }
         switch navigation.visibleLayout {
         case .faceToFace: return .faceToFace
         case .sideBySide: return .sideBySide
         case .manual: return .manual
+        case .connectedPhones: return .connectedPhones
         case nil: return nil
         }
     }
 
     var body: some View {
         Group {
-            if onboarding.isComplete {
+            if paired.active {
+                NavigationStack {
+                    PairedConversationView(pair: paired, settings: settings, packs: languagePacks) {
+                        if paired.phase != .paused { paired.pause() }
+                        showingPairSetup = true
+                    }
+                }
+                .tint(TranslatorTheme.accent)
+            } else if onboarding.isComplete {
                 GeometryReader { viewport in
                     // Include both system insets so two people across the phone share its physical midpoint.
                     let insets = viewport.safeAreaInsets
@@ -101,7 +114,7 @@ struct RootView: View {
         .onChange(of: settings.value.continuousTranslationStrategy) { _, _ in
             Task { await languagePacks.check(continuous.displayedPair) }
         }
-        .onChange(of: onboarding.isComplete ? navigation.visibleLayout : nil, initial: true) { _, layout in
+        .onChange(of: onboarding.isComplete && !paired.active ? navigation.visibleLayout : nil, initial: true) { _, layout in
             guard let layout else { return }
             continuous.analyticsLayout = layout
             container.analytics.record(.layoutOpened, layout: layout)
@@ -117,37 +130,53 @@ struct RootView: View {
                 analytics.record(.pairDownloadStarted, pair: update.pair)
             }
         }
-        .onChange(of: onboarding.isComplete && navigation.showsConversation && !showingPairSetup && paired.remoteLanguage == nil && scenePhase == .active, initial: true) { _, active in
+        .onChange(of: onboarding.isComplete && navigation.showsConversation && !showingPairSetup && !paired.active && scenePhase == .active, initial: true) { _, active in
             continuous.handleSceneActivity(isActive: active)
         }
         .onChange(of: baseScreen, initial: true) { _, screen in container.analytics.basic?.showBase(screen) }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .background { container.analytics.basic?.backgrounded() }
+            if phase == .background {
+                container.analytics.basic?.backgrounded()
+                paired.setForeground(false)
+            } else if phase == .active { paired.setForeground(true) }
         }
-        .sheet(isPresented: $showingPairSetup, onDismiss: {
-            if paired.remoteLanguage == nil { paired.disconnect() }
-        }) {
-            PairSetupView(pair: paired)
-        }
-        #if DEBUG
-        .onChange(of: onboarding.isComplete, initial: true) { _, complete in
-            if complete && ProcessInfo.processInfo.arguments.contains("SpeakDuet.UITests.pairedScreenshot") {
-                paired.installScreenshotFixture()
+        // DevicePicker dismisses its own system presentation after selection. Keep the
+        // invitation outside that modal stack so dismissal cannot tear down the TCP handshake.
+        .allowsHitTesting(!showingPairSetup)
+        .accessibilityHidden(showingPairSetup)
+        .overlay {
+            if showingPairSetup {
+                PairSetupView(pair: paired, access: access, subscription: container.subscription) {
+                    if !paired.active { paired.resetSetup() }
+                    showingPairSetup = false
+                }
+                .background(TranslatorTheme.canvas.ignoresSafeArea())
             }
         }
-        #endif
-        .onChange(of: paired.remoteLanguage) { _, language in
-            if language != nil {
-                navigation.talkPath = []
-                navigation.selection = .talk
-                showingPairSetup = false
+        .onChange(of: paired.active) { _, _ in showingPairSetup = false }
+        .confirmationDialog("Resume conversation", isPresented: Binding(
+            get: { pairedHistory != nil }, set: { if !$0 { pairedHistory = nil } }
+        ), presenting: pairedHistory) { saved in
+            Button("Reconnect phones") {
+                paired.configure(saved: saved)
+                showingPairSetup = true
             }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .background { paired.disconnect() }
+            Button("Continue on this iPhone") { openOnThisPhone(saved) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Only new turns are shared when you reconnect.")
         }
         .environment(\.basicUsageCounts, container.analytics.basic)
         .environmentObject(container.analytics)
+    }
+
+    private func openOnThisPhone(_ saved: ConversationRecord) {
+        continuous.openConversation(saved)
+        confirmedSetupNeeded = false
+        let tab = navigation.lastConversationTab
+        container.analytics.record(.historyOpened, layout: tab == .split ? .faceToFace : .sideBySide)
+        if tab == .split { navigation.splitPath = [] } else { navigation.talkPath = [] }
+        navigation.selection = tab
     }
 
     private func supportedApp(viewportCenterY: CGFloat) -> some View {
@@ -161,12 +190,8 @@ struct RootView: View {
             Tab("History", systemImage: "clock", value: AppNavigation.Tab.history) {
                 NavigationStack {
                     HistoryView(store: container.history, settings: settings) { saved in
-                        continuous.openConversation(saved)
-                        confirmedSetupNeeded = false
-                        let tab = navigation.lastConversationTab
-                        container.analytics.record(.historyOpened, layout: tab == .split ? .faceToFace : .sideBySide)
-                        if tab == .split { navigation.splitPath = [] } else { navigation.talkPath = [] }
-                        navigation.selection = tab
+                        if saved.pairedConversation == true { pairedHistory = saved }
+                        else { openOnThisPhone(saved) }
                     }
                         .toolbar {
                             ToolbarItem(placement: .topBarTrailing) {
@@ -193,31 +218,25 @@ struct RootView: View {
         ) { _ in
             Task {
                 container.languagePacks.invalidateCatalog()
-                await container.languagePacks.check(continuous.displayedPair)
+                await container.languagePacks.check(paired.pair ?? continuous.displayedPair)
             }
         }
     }
 
     private func talkStack(layout: ConversationLayout, path: Binding<[TalkDestination]>, viewportCenterY: CGFloat) -> some View {
         NavigationStack(path: path) {
-            Group {
-                if layout == .heldPhone && paired.remoteLanguage != nil {
-                    PairedConversationView(pair: paired, openPairMode: { showingPairSetup = true })
-                } else {
-                    ContinuousConversationView(
-                        coordinator: continuous, settings: settings, subscription: container.subscription,
-                        network: container.network, languagePacks: languagePacks, capabilities: container.capabilities,
-                        layout: layout, viewportCenterY: viewportCenterY, confirmedSetupNeeded: $confirmedSetupNeeded,
-                        isVisible: navigation.showsConversation && navigation.selection == (layout == .faceToFace ? .split : .talk),
-                        openManualConversation: { path.wrappedValue.append(.manual) },
-                        openPairMode: {
-                            paired.language = settings.value.defaultLanguage
-                            showingPairSetup = true
-                        }
-                    )
-                    .environmentObject(onboarding)
+            ContinuousConversationView(
+                coordinator: continuous, settings: settings, subscription: container.subscription,
+                network: container.network, languagePacks: languagePacks, capabilities: container.capabilities,
+                layout: layout, viewportCenterY: viewportCenterY, confirmedSetupNeeded: $confirmedSetupNeeded,
+                isVisible: navigation.showsConversation && navigation.selection == (layout == .faceToFace ? .split : .talk),
+                openManualConversation: { path.wrappedValue.append(.manual) },
+                openPairMode: {
+                    paired.configure()
+                    showingPairSetup = true
                 }
-            }
+            )
+            .environmentObject(onboarding)
             .navigationDestination(for: TalkDestination.self, destination: destination)
         }
     }

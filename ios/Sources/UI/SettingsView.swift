@@ -56,7 +56,7 @@ struct SettingsView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 if !capabilities.onlineFeaturesEnabled {
                     Label(
-                        "Conversation audio and text stay on this device. Local history is never uploaded.",
+                        "Audio stays on this iPhone. Connect Phones shares original text and translations with your partner.",
                         systemImage: "lock.shield.fill"
                     )
                     .font(.caption)
@@ -76,7 +76,7 @@ struct SettingsView: View {
                     }
                     if settings.value.routing == .localOnly {
                         Label(
-                            "Conversation audio and text stay on this device. Local history is never uploaded.",
+                            "Audio stays on this iPhone. Connect Phones shares original text and translations with your partner.",
                             systemImage: "lock.shield.fill"
                         )
                         .font(.caption)
@@ -190,8 +190,8 @@ struct SettingsView: View {
                     )
                 }
                 Text(capabilities.onlineFeaturesEnabled
-                     ? "Local Only is a hard network boundary for conversation content. Language downloads and App Store features may use Apple services. Saved text history never leaves this iPhone."
-                     : "Conversation content stays on this iPhone. Language downloads may use Apple services. Saved text history never leaves this iPhone.")
+                     ? "Local Only processes speech on this iPhone. Connect Phones shares text directly with your partner. Downloads may use Apple services."
+                     : "Connect Phones shares text directly with your partner. History is saved separately on each phone. Downloads may use Apple services.")
                     .font(.caption).foregroundStyle(.secondary)
                 Text("Translations can be wrong. Speak Duet is not an emergency, medical, or professional-interpreter service. For urgent situations, contact local emergency services or a qualified interpreter.")
                     .font(.caption).foregroundStyle(.secondary)

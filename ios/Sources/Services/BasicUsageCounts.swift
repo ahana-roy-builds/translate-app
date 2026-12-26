@@ -2,6 +2,7 @@ import Foundation
 
 enum CountedScreen: String, CaseIterable {
     case tour, history, settings, paywall, account, share, manual
+    case connectPhones = "connect_phones", connectedPhones = "connected_phones"
     case faceToFace = "face_to_face", sideBySide = "side_by_side", packs = "language_packs"
 }
 

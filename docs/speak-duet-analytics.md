@@ -39,7 +39,7 @@ Visits and background events count occurrences. They cannot show why someone lef
 | --- | --- |
 | `release_channel` | `testflight`, `app_store`, `development`, `unknown`. Review unknowns separately. |
 | `language_pair` | Traveler locale, underscore, partner locale. Order matters. |
-| `layout` | `face_to_face`, `side_by_side`, `manual` |
+| `layout` | `face_to_face`, `side_by_side`, `manual`, `connected_phones` |
 | `outcome` | Onboarding readiness (`already_ready`, `downloaded`, `manual`) or an action’s result, such as `failure`, `cancelled`, `trial`, or `paid` |
 | `elapsed_bucket` | Elapsed time range, from `under_5s` to `60s_or_more` |
 | `plan` | `monthly` or `annual` |
@@ -69,6 +69,7 @@ For drop-off, make a second funnel with `listening_started` and `first_translati
 
 | Question | How to read the events |
 | --- | --- |
+| How often do two phones connect? | Compare `connect_phones_opened`, `partner_connected`, `connection_interrupted`, `partner_reconnected` and `connection_ended`. Each phone reports independently under its own consent. Filter conversation events by `connected_phones`. |
 | What happens during later language downloads? | Break down `pair_download_finished` by `outcome` and `language_pair`. `onboarding_completed` distinguishes a pair already available, a completed download and a manual setup. |
 | Does the tour help people start? | Compare `tour_started`, `tour_completed` and `tour_skipped`, then look for `listening_started`. A typed turn can reach `first_translation` without opening the microphone. |
 | Why did listening stop? | `listening_paused` distinguishes a user pause, silence and interruption. `conversation_error` reports only `permission_denied`, `assets_unavailable`, `no_speech`, `recognition_failed`, `translation_failed` or `other_error`. |

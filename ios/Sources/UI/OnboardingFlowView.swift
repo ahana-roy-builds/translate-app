@@ -30,7 +30,7 @@ struct OnboardingFlowView: View {
                         Text("Speak two languages. Have one conversation")
                             .font(dynamicTypeSize.isAccessibilitySize ? .title.bold() : .largeTitle.bold())
                         Text("Tap the mic once and take turns speaking. Speak Duet translates when you pause.")
-                        Text("Your conversation stays on this iPhone.").foregroundStyle(.secondary)
+                        Text("Speech and translation run on this iPhone.").foregroundStyle(.secondary)
                         nextButton("Get started") {
                             onboarding.progress.step = 1
                         }

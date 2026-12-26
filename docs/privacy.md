@@ -4,6 +4,9 @@ For the new Speak Duet Commerce configuration, optional Apple/Google account
 identity is processed by the chosen provider and Firebase Authentication.
 Settings and conversation history stay on the device. At the end of onboarding users confirm two independent GA4 choices. Basic Analytics starts selected and uses denied analytics storage when Advanced Analytics is off. Advanced Analytics starts off and grants analytics storage when enabled. Disabling both stops collection. The app sends no conversation content or account ID through either path. See the [reporting guide](speak-duet-analytics.md).
 Account deletion is available in Settings and is independent of Apple billing.
+
+Connect Phones is an explicit direct sharing action. iOS authenticates a nearby Wi-Fi Aware partner. The two devices exchange language and session information, a numeric speech level for microphone coordination, control signals and the original and translated text of new turns. Each phone honors its own local history setting. Remember this partner is optional and stores the system device ID, name and role locally. Forget clears that shortcut. Device IDs, partner names, session IDs and microphone levels are excluded from product analytics.
+
 The app-owned Commerce privacy manifest declares name, email address, and user
 ID for app functionality. It also declares the Analytics app-instance identifier,
 coarse location, product interaction, performance and diagnostic measurements,
@@ -22,7 +25,7 @@ This is an engineering baseline, not a substitute for jurisdiction-specific lega
 
 ## User-facing processing contract
 
-- **Local Only:** raw turn audio, source transcript, translation, and synthesized speech are processed inside the application sandbox. Conversation content has a zero-egress guarantee. Model-manifest/download requests, App Store entitlement checks, or consented content-free diagnostics may still use the network, but must not carry turn content.
+- **Local Only** processes speech and translation on the device. In single-phone mode, conversation content stays on the phone unless the user shares it. Connect Phones shares new turns directly with the partner as described above. Model downloads, App Store entitlement checks and consented analytics must never carry turn content.
 - **Online Quality:** the active turn audio is sent through the protected Cloud Run backend to US regional Google Cloud Speech-to-Text; the resulting source text is sent to regional Cloud Translation. Translated text returns to the iPhone for local speech. The app displays a persistent online indicator and explains this boundary before first use.
 - **Auto:** eligible Pro users can enable a policy that chooses Online Quality when available. The resolved path is shown before each turn. Auto must not upload a turn after the UI represented it as Local Only.
 - **History:** text-only on-device saving is independent and off by default. A turn may enter only protected on-device storage when consent was captured for that turn. The app does not synchronize history, and audio is never history.

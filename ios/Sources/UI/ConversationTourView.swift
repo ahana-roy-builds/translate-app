@@ -40,7 +40,7 @@ struct ConversationTourView: View {
 
         var caption: String {
             switch self {
-            case .languages: "Choose your two languages. Tap the arrows to switch sides."
+            case .languages: "Choose your languages. Tap the arrows to switch sides or the phone icon at top left to connect two iPhones."
             case .tabs: "Use Side by Side when you both read from the same side of the phone. Use Face to Face across a table. Find saved conversations in History."
             case .microphone: "Tap the mic once and take turns. Speak Duet translates when you pause."
             }

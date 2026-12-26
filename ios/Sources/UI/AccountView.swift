@@ -45,7 +45,7 @@ struct AccountView: View {
                     }
                 }
                 Section("Your privacy") {
-                    Text("Sign-in shares account information with the selected provider and Firebase. Conversation audio, translations, and local history stay on this iPhone.")
+                    Text("Sign-in shares account information with the selected provider and Firebase. Your account never receives your audio, translations or local history.")
                         .font(.footnote)
                 }
             }

@@ -54,6 +54,20 @@ class CommerceConfigTests(unittest.TestCase):
         result, errors = self.validate()
         self.assertEqual(result, 0, errors)
 
+    def test_connect_phones_can_both_invite_and_join(self):
+        # The simulator uses a fixture, so a missing radio service can otherwise go unnoticed.
+        ios = ROOT / "ios"
+        info = plistlib.loads((ios / "Config/Info.plist").read_bytes())
+        service = "_speak-duet._tcp"
+        transport = (ios / "Sources/Services/NearbyPhoneLink.swift").read_text()
+        self.assertIn(f'static let service = "{service}"', transport)
+        self.assertEqual(info["WiFiAwareServices"][service], {"Publishable": {}, "Subscribable": {}})
+        for build in ("Debug", "Staging", "Commerce", "TestFlight", "Release"):
+            with self.subTest(build=build):
+                path = ios / "Config" / f"LocalLingo.{build}.entitlements"
+                entitlements = plistlib.loads(path.read_bytes())
+                self.assertCountEqual(entitlements["com.apple.developer.wifi-aware"], ["Publish", "Subscribe"])
+
     def test_analytics_collection_defaults_fail_closed(self):
         original = plistlib.loads((ROOT / "ios/Config/Info.plist").read_bytes())
         with TemporaryDirectory() as temporary:
