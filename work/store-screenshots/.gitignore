@@ -1,0 +1,16 @@
+# Generated files and independent ChatGPT Site checkout.
+build/
+gallery/
+*.zip
+
+# Include only the selected simulator fixtures and font families.
+source/screens/*
+!source/screens/trip-listen-[0-4].png
+!source/screens/trip-packs.png
+!source/screens/trip-history.png
+!source/screens/guest.png
+!source/screens/host.png
+source/fonts/*
+!source/fonts/figtree*
+!source/fonts/fraunces*
+!source/fonts/manrope*
